@@ -65,8 +65,12 @@ assert_contains "$ROOT/gitops/e2e/env/project.yaml" 'https://github.com/7K-Inari
 checkouts=$(grep -c 'path: test-control' "$ROOT/.github/workflows/e2e-candidate.yaml")
 [ "$checkouts" -ge 3 ] || fail "resolve, result, and tunnel jobs all need the test checkout (found $checkouts)"
 assert_contains "$BUNDLE/.github/workflows/release-e2e.yaml" '7K-Inari/inari-tests/.github/workflows/e2e-candidate.yaml@main' "release gate must call external candidate workflow"
-assert_contains "$APPS/apps/7kgroup/inari-e2e-env.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "env pointer must use inari-tests"
-assert_contains "$APPS/apps/7kgroup/inari-e2e-workflows.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "workflow pointer must use inari-tests"
+if [ "${SKIP_APPS_POINTER:-0}" = "1" ]; then
+  printf 'SKIP: private app-of-apps pointer assertions (explicit CI-only mode)\n'
+else
+  assert_contains "$APPS/apps/7kgroup/inari-e2e-env.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "env pointer must use inari-tests"
+  assert_contains "$APPS/apps/7kgroup/inari-e2e-workflows.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "workflow pointer must use inari-tests"
+fi
 
 # Rollback assets remain in the source bundle during parity.
 require_file "$BUNDLE/scripts/e2e/stack/ginkgo_test.go"

@@ -8,6 +8,10 @@ permissions:
   contents: read
   packages: read
 
+env:
+  # Immutable M1 fixture containing the release helpers under validation.
+  BUNDLE_REF: bac23d24a3c4bd11632ac8f969340f5b6452cdef
+
 jobs:
   recovery-tests:
     runs-on: ubuntu-latest
@@ -18,6 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-release-bundle
+          ref: ${{ env.BUNDLE_REF }}
           path: 7K-Inari-inari-release-bundle
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
@@ -43,6 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-release-bundle
+          ref: ${{ env.BUNDLE_REF }}
           path: 7K-Inari-inari-release-bundle
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -52,10 +58,10 @@ jobs:
         with:
           repository: 7K-Inari/inari-ui
           path: inari-ui
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: 7K-Group/7k-app-of-apps
-          path: 7k-app-of-apps
+      # 7k-app-of-apps is private to another org; its two pointer assertions
+      # remain mandatory locally and are explicitly skipped only in this job.
       - name: Split ownership and pointer parity
         working-directory: ${{ github.workspace }}/inari-tests
+        env:
+          SKIP_APPS_POINTER: '1'
         run: make -C "$GITHUB_WORKSPACE/inari-tests" test-split-parity
