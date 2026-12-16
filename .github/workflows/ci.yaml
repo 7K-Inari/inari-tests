@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: inari-tests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-release-bundle
+          path: 7K-Inari-inari-release-bundle
+      - name: Check shell syntax
+        working-directory: inari-tests
+        run: bash -n scripts/*.sh release-tests/*.sh
+      - name: Recovery helper tests
+        working-directory: inari-tests
+        run: make test-release-helpers
