@@ -51,13 +51,14 @@ spec:
     targetRevision: HEAD
 YAML
 
-cat > "$BUNDLE/scripts/rc-candidate.sh" <<'FAKE'
+cat > "$WORK/bin/release-resolve" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$RESOLVER_LOG"
 output=""
 summary=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --lock|--promotion-receipt) echo 'custom lock options are forbidden' >&2; exit 94 ;;
     --output) output=$2; shift 2 ;;
     --summary) summary=$2; shift 2 ;;
     *) shift ;;
@@ -66,7 +67,8 @@ done
 printf '{"candidateId":"fixture"}\n' > "$output"
 printf 'fixture candidate\n' > "$summary"
 FAKE
-chmod +x "$BUNDLE/scripts/rc-candidate.sh"
+chmod +x "$WORK/bin/release-resolve"
+export RELEASE_RESOLVER="$WORK/bin/release-resolve"
 
 cat > "$WORK/bin/helm" <<'FAKE'
 #!/usr/bin/env bash

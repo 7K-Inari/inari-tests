@@ -1,0 +1,422 @@
+name: release-smoke
+
+# Resolve exact stable components directly from a Release PR's chart pins and
+# execute the existing non-HA Argo smoke gate. No custom lock, promotion, or
+# normalized package identity is accepted or produced.
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+        description: rc or stable
+      bundle-ref:
+        type: string
+        required: true
+        description: Full inari-release-bundle Release PR head commit
+      run-integration:
+        type: boolean
+        default: true
+    secrets:
+      ARGO_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+  pull-requests: write
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      candidate-id: ${{ steps.candidate.outputs.candidate-id }}
+      candidate-json: ${{ steps.candidate.outputs.candidate-json }}
+      candidate-markdown: ${{ steps.candidate.outputs.candidate-markdown }}
+      bundle-sha: ${{ steps.candidate.outputs.bundle-sha }}
+      server-version: ${{ steps.candidate.outputs.server-version }}
+      server-sha: ${{ steps.candidate.outputs.server-sha }}
+      server-tag: ${{ steps.candidate.outputs.server-tag }}
+      server-digest: ${{ steps.candidate.outputs.server-digest }}
+      server-image-tag: ${{ steps.candidate.outputs.server-image-tag }}
+      kubeproxy-digest: ${{ steps.candidate.outputs.kubeproxy-digest }}
+      kubeproxy-image-tag: ${{ steps.candidate.outputs.kubeproxy-image-tag }}
+      openapi-digest: ${{ steps.candidate.outputs.openapi-digest }}
+      openapi-image-tag: ${{ steps.candidate.outputs.openapi-image-tag }}
+      agent-version: ${{ steps.candidate.outputs.agent-version }}
+      agent-sha: ${{ steps.candidate.outputs.agent-sha }}
+      agent-tag: ${{ steps.candidate.outputs.agent-tag }}
+      agent-digest: ${{ steps.candidate.outputs.agent-digest }}
+      agent-image-tag: ${{ steps.candidate.outputs.agent-image-tag }}
+      agent-chart-version: ${{ steps.candidate.outputs.agent-chart-version }}
+      agent-chart-digest: ${{ steps.candidate.outputs.agent-chart-digest }}
+      agent-chart-tag: ${{ steps.candidate.outputs.agent-chart-tag }}
+      console-version: ${{ steps.candidate.outputs.console-version }}
+      console-sha: ${{ steps.candidate.outputs.console-sha }}
+      console-tag: ${{ steps.candidate.outputs.console-tag }}
+      console-digest: ${{ steps.candidate.outputs.console-digest }}
+      console-image-tag: ${{ steps.candidate.outputs.console-image-tag }}
+      contract-openapi-digest: ${{ steps.candidate.outputs.contract-openapi-digest }}
+      contract-openapi-image-tag: ${{ steps.candidate.outputs.contract-openapi-image-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-release-bundle
+          ref: ${{ inputs.bundle-ref }}
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-tests
+          ref: main
+          path: test-control
+      - name: Install argo CLI for PR supersession
+        if: github.event_name == 'pull_request'
+        run: |
+          curl -sfL -o argo.gz https://github.com/argoproj/argo-workflows/releases/download/v4.1.6/argo-linux-amd64.gz
+          gunzip -f argo.gz
+          chmod +x argo
+          sudo mv argo /usr/local/bin/argo
+      - name: Stop stale Argo runs before resolving the new head
+        if: github.event_name == 'pull_request'
+        env:
+          ARGO_SERVER: argo-workflows.7kgroup.org:443
+          ARGO_SECURE: "true"
+          ARGO_HTTP1: "true"
+          ARGO_TOKEN: ${{ secrets.ARGO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ inputs.bundle-ref }}
+        run: |
+          set -euo pipefail
+          test -n "$ARGO_TOKEN" || { echo "::error::ARGO_TOKEN is required (full Bearer header)"; exit 1; }
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          [ "$current" = "$HEAD_SHA" ] || { echo "::warning::superseded by PR head $current"; exit 1; }
+          for workflow in $(argo list -n inari-e2e -l "e2e.inari.io/pr=$PR" -o name); do
+            echo "stopping stale $workflow"
+            argo stop -n inari-e2e "$workflow" || true
+          done
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+        with:
+          version: v4.3.1
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+      - uses: mikefarah/yq@f2944b823f84906a127dbd29e4c2a3e60c4e550e # v4.54.3
+      - name: Resolve exact stable components from chart pins
+        id: candidate
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          BUNDLE_REF: ${{ inputs.bundle-ref }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+        run: |
+          set -euo pipefail
+          [[ "$BUNDLE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo "bundle-ref must be a full commit" >&2; exit 1; }
+          test-control/scripts/release-resolve.sh resolve \
+            --channel "$CHANNEL" \
+            --bundle-root "$GITHUB_WORKSPACE" \
+            --bundle-ref "$BUNDLE_REF" \
+            --output candidate.json \
+            --summary candidate.md
+          cat candidate.md >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "candidate-id=$(jq -r .candidateId candidate.json)"
+            echo "bundle-sha=$(jq -r .bundle.sourceSha candidate.json)"
+            echo "server-version=$(jq -r .server.version candidate.json)"
+            echo "server-sha=$(jq -r .server.sourceSha candidate.json)"
+            echo "server-tag=$(jq -r .server.sourceTag candidate.json)"
+            echo "server-digest=$(jq -r .server.imageDigest candidate.json)"
+            echo "server-image-tag=$(jq -er '.server.imageRef | split("@")[0] | split(":")[-1]' candidate.json)"
+            echo "kubeproxy-digest=$(jq -r .server.kubeproxyDigest candidate.json)"
+            echo "kubeproxy-image-tag=$(jq -er '.server.kubeproxyRef | split("@")[0] | split(":")[-1]' candidate.json)"
+            echo "openapi-digest=$(jq -r .server.openApiDigest candidate.json)"
+            echo "openapi-image-tag=$(jq -er '.server.openApiRef | split("@")[0] | split(":")[-1]' candidate.json)"
+            echo "agent-version=$(jq -r .agent.version candidate.json)"
+            echo "agent-sha=$(jq -r .agent.sourceSha candidate.json)"
+            echo "agent-tag=$(jq -r .agent.sourceTag candidate.json)"
+            echo "agent-digest=$(jq -r .agent.imageDigest candidate.json)"
+            echo "agent-image-tag=$(jq -er '.agent.imageRef | split("@")[0] | split(":")[-1]' candidate.json)"
+            echo "agent-chart-version=$(jq -r .agent.chartVersion candidate.json)"
+            echo "agent-chart-digest=$(jq -r .agent.chartDigest candidate.json)"
+            echo "agent-chart-tag=$(jq -er '.agent.chartRef | split("@")[0] | split(":")[-1]' candidate.json)"
+            echo "console-version=$(jq -r .console.version candidate.json)"
+            echo "console-sha=$(jq -r .console.sourceSha candidate.json)"
+            echo "console-tag=$(jq -r .console.sourceTag candidate.json)"
+            echo "console-digest=$(jq -r .console.bundleDigest candidate.json)"
+            echo "console-image-tag=$(jq -er '.console.bundleRef | split("@")[0] | split(":")[-1]' candidate.json)"
+            echo "contract-openapi-digest=$(jq -r .console.serverContractOpenApiDigest candidate.json)"
+            echo "contract-openapi-image-tag=$(jq -er '.console.serverContractOpenApiRef | split("@")[0] | split(":")[-1]' candidate.json)"
+            echo "candidate-json=$(jq -c . candidate.json)"
+            echo "candidate-markdown<<EOF"
+            cat candidate.md
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            candidate.json
+            candidate.md
+          if-no-files-found: error
+
+  server-integration:
+    if: inputs.run-integration
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-server
+          ref: ${{ needs.resolve.outputs.server-sha }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Integration suite at ${{ needs.resolve.outputs.server-tag }}
+        run: go test -tags=integration -count=1 ./...
+
+  submit:
+    needs: resolve
+    outputs:
+      wf-name: ${{ steps.submit.outputs.wf-name }}
+      wf-uid: ${{ steps.submit.outputs.wf-uid }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 185
+    env:
+      ARGO_SERVER: argo-workflows.7kgroup.org:443
+      ARGO_SECURE: "true"
+      ARGO_HTTP1: "true"
+      ARGO_TOKEN: ${{ secrets.ARGO_TOKEN }}
+      CANDIDATE_JSON: ${{ needs.resolve.outputs.candidate-json }}
+      CANDIDATE_MARKDOWN: ${{ needs.resolve.outputs.candidate-markdown }}
+      CANDIDATE_ID: ${{ needs.resolve.outputs.candidate-id }}
+      BUNDLE_SHA: ${{ needs.resolve.outputs.bundle-sha }}
+      TESTS_REF: main
+      SERVER_VERSION: ${{ needs.resolve.outputs.server-version }}
+      SERVER_SHA: ${{ needs.resolve.outputs.server-sha }}
+      SERVER_TAG: ${{ needs.resolve.outputs.server-tag }}
+      SERVER_DIGEST: ${{ needs.resolve.outputs.server-digest }}
+      SERVER_IMAGE_TAG: ${{ needs.resolve.outputs.server-image-tag }}
+      KUBEPROXY_DIGEST: ${{ needs.resolve.outputs.kubeproxy-digest }}
+      KUBEPROXY_IMAGE_TAG: ${{ needs.resolve.outputs.kubeproxy-image-tag }}
+      OPENAPI_DIGEST: ${{ needs.resolve.outputs.openapi-digest }}
+      OPENAPI_IMAGE_TAG: ${{ needs.resolve.outputs.openapi-image-tag }}
+      AGENT_VERSION: ${{ needs.resolve.outputs.agent-version }}
+      AGENT_SHA: ${{ needs.resolve.outputs.agent-sha }}
+      AGENT_TAG: ${{ needs.resolve.outputs.agent-tag }}
+      AGENT_DIGEST: ${{ needs.resolve.outputs.agent-digest }}
+      AGENT_IMAGE_TAG: ${{ needs.resolve.outputs.agent-image-tag }}
+      AGENT_CHART_VERSION: ${{ needs.resolve.outputs.agent-chart-version }}
+      AGENT_CHART_DIGEST: ${{ needs.resolve.outputs.agent-chart-digest }}
+      AGENT_CHART_TAG: ${{ needs.resolve.outputs.agent-chart-tag }}
+      CONSOLE_VERSION: ${{ needs.resolve.outputs.console-version }}
+      CONSOLE_SHA: ${{ needs.resolve.outputs.console-sha }}
+      CONSOLE_TAG: ${{ needs.resolve.outputs.console-tag }}
+      CONSOLE_DIGEST: ${{ needs.resolve.outputs.console-digest }}
+      CONSOLE_IMAGE_TAG: ${{ needs.resolve.outputs.console-image-tag }}
+      CONTRACT_OPENAPI_DIGEST: ${{ needs.resolve.outputs.contract-openapi-digest }}
+      CONTRACT_OPENAPI_IMAGE_TAG: ${{ needs.resolve.outputs.contract-openapi-image-tag }}
+    steps:
+      - name: Checkout diagnostics control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-tests
+          ref: main
+          path: control-diagnostics
+      - name: Install argo CLI
+        run: |
+          curl -sfL -o argo.gz https://github.com/argoproj/argo-workflows/releases/download/v4.1.6/argo-linux-amd64.gz
+          gunzip -f argo.gz
+          chmod +x argo
+          sudo mv argo /usr/local/bin/argo
+          argo version --short
+      - name: Require submitter token
+        run: test -n "$ARGO_TOKEN" || { echo "::error::ARGO_TOKEN is required (full Bearer header)"; exit 1; }
+      - name: Revalidate PR head and supersede stale Argo runs
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          [ "$current" = "$BUNDLE_SHA" ] || { echo "::warning::superseded by PR head $current"; exit 1; }
+          for workflow in $(argo list -n inari-e2e -l "e2e.inari.io/pr=$PR" -o name 2>/dev/null); do
+            argo stop -n inari-e2e "$workflow" || true
+          done
+      - name: Submit exact candidate to Argo
+        id: submit
+        env:
+          PR: ${{ github.event.pull_request.number || '' }}
+        run: |
+          set -euo pipefail
+          args=(submit --from workflowtemplate/e2e-stack -n inari-e2e
+            -p "mode=release"
+            -p "ha=false"
+            -p "candidate-channel=${{ inputs.channel }}"
+            -p "candidate-id=$CANDIDATE_ID"
+            -p "candidate-json=$CANDIDATE_JSON"
+            -p "charts-ref=$BUNDLE_SHA"
+            -p "tests-ref=$TESTS_REF"
+            -p "server-image=$SERVER_VERSION"
+            -p "server-src-ref=$SERVER_SHA"
+            -p "server-src-tag=$SERVER_TAG"
+            -p "server-image-digest=$SERVER_DIGEST"
+            -p "server-image-tag=$SERVER_IMAGE_TAG"
+            -p "kubeproxy-image-digest=$KUBEPROXY_DIGEST"
+            -p "kubeproxy-image-tag=$KUBEPROXY_IMAGE_TAG"
+            -p "openapi-digest=$OPENAPI_DIGEST"
+            -p "openapi-image-tag=$OPENAPI_IMAGE_TAG"
+            -p "contract-openapi-digest=$CONTRACT_OPENAPI_DIGEST"
+            -p "contract-openapi-image-tag=$CONTRACT_OPENAPI_IMAGE_TAG"
+            -p "agent-image=$AGENT_VERSION"
+            -p "agent-src-ref=$AGENT_SHA"
+            -p "agent-src-tag=$AGENT_TAG"
+            -p "agent-image-digest=$AGENT_DIGEST"
+            -p "agent-image-tag=$AGENT_IMAGE_TAG"
+            -p "agent-chart-version=$AGENT_CHART_VERSION"
+            -p "agent-chart-digest=$AGENT_CHART_DIGEST"
+            -p "agent-chart-tag=$AGENT_CHART_TAG"
+            -p "console-image=$CONSOLE_VERSION"
+            -p "console-src-ref=$CONSOLE_SHA"
+            -p "console-src-tag=$CONSOLE_TAG"
+            -p "console-image-digest=$CONSOLE_DIGEST"
+            -p "console-image-tag=$CONSOLE_IMAGE_TAG"
+            -p "cosign-verify=true"
+            -p "include-quarantined=false")
+          if [ -n "$PR" ]; then
+            short_id=${CANDIDATE_ID#sha256:}
+            args+=(--labels "e2e.inari.io/pr=$PR,e2e.inari.io/candidate=${short_id:0:20},e2e.inari.io/head=$BUNDLE_SHA")
+          fi
+          name=$(argo "${args[@]}" -o name)
+          uid=$(argo get -n inari-e2e "$name" -o json | jq -r '.metadata.uid // empty')
+          test -n "$uid" || { echo "Argo did not return a workflow UID" >&2; exit 1; }
+          echo "wf-name=$name" >> "$GITHUB_OUTPUT"
+          echo "wf-uid=$uid" >> "$GITHUB_OUTPUT"
+      - name: Post candidate and Argo link
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          WF: ${{ steps.submit.outputs.wf-name }}
+          WF_UID: ${{ steps.submit.outputs.wf-uid }}
+        run: |
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$CANDIDATE_MARKDOWN
+          - **Argo:** https://argo-workflows.7kgroup.org/workflows/inari-e2e/$WF (UID \`$WF_UID\`)
+          - **S3 evidence prefix:** \`e2e/$WF_UID/\`"
+      - name: Wait for Argo without a long-lived watch stream
+        id: wait
+        if: steps.submit.outputs.wf-name != ''
+        env:
+          WF: ${{ steps.submit.outputs.wf-name }}
+        run: |
+          set -uo pipefail
+          rc=1
+          for i in $(seq 1 175); do
+            phase=$(argo get -n inari-e2e "$WF" -o json 2>/dev/null | jq -r '.status.phase // empty' || true)
+            echo "[$i/175] $(date -u +%H:%M:%SZ) phase=${phase:-unknown}"
+            case "$phase" in
+              Succeeded) rc=0; break;;
+              Failed|Error) rc=1; break;;
+            esac
+            sleep 60
+          done
+          argo get -n inari-e2e "$WF" 2>/dev/null | tail -30 || true
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: Collect bounded Argo diagnostics
+        id: diagnostics
+        if: always() && steps.submit.outputs.wf-name != ''
+        continue-on-error: true
+        env:
+          WF: ${{ steps.submit.outputs.wf-name }}
+          DIAG_ROOT: argo-diagnostics
+        run: |
+          set -uo pipefail
+          mkdir -p "$DIAG_ROOT"
+          if ! argo get -n inari-e2e "$WF" -o json > "$RUNNER_TEMP/argo-workflow.json" 2> "$DIAG_ROOT/workflow-get.stderr.log"; then
+            exit 1
+          fi
+          python3 control-diagnostics/scripts/e2e/extract_argo_diagnostics.py \
+            --input "$RUNNER_TEMP/argo-workflow.json" \
+            --output "$DIAG_ROOT/workflow-reduced.json"
+          jq -e '.diagnosticsSummary != null' "$DIAG_ROOT/workflow-reduced.json" >/dev/null
+      - name: Sanitize Argo diagnostics
+        id: sanitize
+        if: always() && steps.submit.outputs.wf-name != ''
+        continue-on-error: true
+        env:
+          DIAG_ROOT: argo-diagnostics
+          SANITIZED_ROOT: argo-diagnostics-sanitized
+        run: |
+          set -uo pipefail
+          umask 077
+          rm -rf "$SANITIZED_ROOT"
+          mkdir -p "$SANITIZED_ROOT"
+          python3 control-diagnostics/scripts/e2e/sanitize_diagnostics.py --input "$DIAG_ROOT" --output "$SANITIZED_ROOT"
+      - name: Upload sanitized Argo diagnostics
+        id: upload-diagnostics
+        if: always() && steps.submit.outputs.wf-name != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: argo-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: argo-diagnostics-sanitized/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Report Argo diagnostics status
+        if: always() && steps.submit.outputs.wf-name != ''
+        env:
+          COLLECTION_RESULT: ${{ steps.diagnostics.outcome }}
+          SANITIZE_RESULT: ${{ steps.sanitize.outcome }}
+          UPLOAD_RESULT: ${{ steps.upload-diagnostics.outcome }}
+        run: |
+          echo "diagnostics outcomes: collection=$COLLECTION_RESULT sanitize=$SANITIZE_RESULT upload=$UPLOAD_RESULT"
+          if [ "$COLLECTION_RESULT" != success ] || [ "$SANITIZE_RESULT" != success ] || [ "$UPLOAD_RESULT" != success ]; then
+            echo "::warning::Diagnostics degraded (non-gating); only sanitized bounded summaries are eligible for upload"
+          fi
+          exit 0
+      - name: Candidate gate result
+        if: always() && steps.submit.outputs.wf-name != ''
+        env:
+          RC: ${{ steps.wait.outputs.rc }}
+        run: exit "${RC:-1}"
+
+  result:
+    needs: [resolve, server-integration, submit]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-release-bundle
+          ref: ${{ needs.resolve.outputs.bundle-sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-tests
+          ref: main
+          path: test-control
+      - name: Write immutable candidate result
+        env:
+          CANDIDATE_JSON: ${{ needs.resolve.outputs.candidate-json }}
+          SUBMIT_RESULT: ${{ needs.submit.result }}
+          INTEGRATION_RESULT: ${{ needs.server-integration.result }}
+          RUN_INTEGRATION: ${{ inputs.run-integration }}
+          ARGO_NAME: ${{ needs.submit.outputs.wf-name }}
+          ARGO_UID: ${{ needs.submit.outputs.wf-uid }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$CANDIDATE_JSON" > candidate.json
+          integration=skipped
+          if [ "$RUN_INTEGRATION" = true ]; then integration=$INTEGRATION_RESULT; fi
+          conclusion=failure
+          if [ "$SUBMIT_RESULT" = success ] && { [ "$integration" = success ] || [ "$integration" = skipped ]; }; then
+            conclusion=success
+          fi
+          RESULT_CONCLUSION=$conclusion RESULT_INTEGRATION=$integration \
+            test-control/scripts/release-resolve.sh result --candidate candidate.json --output candidate-result.json
+          jq -r '"### Release validation result", "", "- Conclusion: **\(.conclusion)**", "- Candidate ID: `\(.candidateId)`", "- Head SHA: `\(.headSha)`", "- Argo workflow: `\(.argo.name)`", "- Argo UID: `\(.argo.uid)`", "- S3 prefix: `\(.argo.s3Prefix)`"' \
+            candidate-result.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: release-candidate-result-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate-result.json
+          if-no-files-found: error

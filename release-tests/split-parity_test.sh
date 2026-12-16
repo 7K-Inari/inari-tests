@@ -16,10 +16,10 @@ for path in \
   scripts/e2e/stack/ginkgo_test.go \
   scripts/e2e/ui/playwright.config.ci.ts \
   scripts/e2e/seed/main.go \
-  scripts/rc-candidate.mjs \
-  scripts/tests/rc-candidate.test.mjs \
+  scripts/release-resolve.mjs \
+  scripts/release-resolve.sh \
   gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml \
-  .github/workflows/e2e-candidate.yaml; do
+  .github/workflows/release-smoke.yaml; do
   require_file "$ROOT/$path"
 done
 
@@ -69,10 +69,16 @@ if grep -Fq 'https://github.com/7K-Inari/inari-release-bundle.git' "$ROOT/gitops
   fail "suspended reset workflow must not depend on deleted bundle test code"
 fi
 
-checkouts=$(grep -c 'path: test-control' "$ROOT/.github/workflows/e2e-candidate.yaml")
-[ "$checkouts" -ge 3 ] || fail "resolve, result, and tunnel jobs all need the test checkout (found $checkouts)"
-assert_contains "$BUNDLE/.github/workflows/release-e2e.yaml" '7K-Inari/inari-tests/.github/workflows/e2e-candidate.yaml@main' "release gate must call external candidate workflow"
-assert_contains "$BUNDLE/.github/workflows/release-e2e.yaml" 'ha: false' "release gate must use the non-HA smoke leg; HA remains in nightly/weekly"
+checkouts=$(grep -c 'path: test-control' "$ROOT/.github/workflows/release-smoke.yaml")
+[ "$checkouts" -ge 2 ] || fail "resolve and result jobs both need the test checkout (found $checkouts)"
+assert_contains "$BUNDLE/.github/workflows/release-e2e.yaml" '7K-Inari/inari-tests/.github/workflows/release-smoke.yaml@main' "release gate must call the lean external smoke workflow"
+assert_contains "$ROOT/.github/workflows/release-smoke.yaml" '-p "ha=false"' "release smoke must always select the non-HA leg"
+for path in scripts/rc-candidate.mjs scripts/rc-candidate.sh scripts/tests .github/workflows/e2e-candidate.yaml; do
+  [ ! -e "$ROOT/$path" ] || fail "legacy central candidate asset remains: $path"
+done
+if grep -Fq 'candidate-lock-hash' "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml"; then
+  fail "Argo must not require custom lock annotations"
+fi
 if [ "${SKIP_APPS_POINTER:-0}" = "1" ]; then
   printf 'SKIP: private app-of-apps pointer assertions (explicit CI-only mode)\n'
 else

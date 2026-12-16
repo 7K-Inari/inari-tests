@@ -25,7 +25,8 @@ done
 command -v helm >/dev/null 2>&1 || { printf 'preflight: helm is required\n' >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { printf 'preflight: jq is required\n' >&2; exit 1; }
 [ -x "$BUNDLE_DIR/scripts/publish-chart.sh" ] || { printf 'preflight: publish-chart.sh is missing or not executable\n' >&2; exit 1; }
-[ -x "$BUNDLE_DIR/scripts/rc-candidate.sh" ] || { printf 'preflight: rc-candidate.sh is missing or not executable\n' >&2; exit 1; }
+RESOLVER=${RELEASE_RESOLVER:-$ROOT/scripts/release-resolve.sh}
+[ -x "$RESOLVER" ] || { printf 'preflight: release-resolve.sh is missing or not executable\n' >&2; exit 1; }
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -51,11 +52,10 @@ else
   "$ROOT/scripts/check-deployment-pins.sh" --bundle-dir "$BUNDLE_DIR"
 fi
 
-"$BUNDLE_DIR/scripts/rc-candidate.sh" resolve \
+"$RESOLVER" resolve \
   --channel "$CHANNEL" \
   --bundle-root "$BUNDLE_DIR" \
   --bundle-ref "$BUNDLE_REF" \
-  --lock rc-candidate.lock.json \
   --output "$WORK/candidate.json" \
   --summary "$WORK/candidate.md"
 [ -s "$WORK/candidate.json" ] || { printf 'preflight: candidate resolver produced no candidate\n' >&2; exit 1; }
@@ -72,7 +72,7 @@ done
 printf 'chartsValidated=%s\n' "$count"
 
 if command -v argo >/dev/null 2>&1; then
-  argo lint --offline --kinds workflowtemplates,cronworkflows "$BUNDLE_DIR/gitops/e2e/argo-workflows"
+  argo lint --offline --kinds workflowtemplates,cronworkflows "$ROOT/gitops/e2e/argo-workflows"
   printf 'argoLint=passed\n'
 elif [ "${PREFLIGHT_REQUIRE_ARGO:-false}" = true ]; then
   printf 'preflight: argo is required\n' >&2

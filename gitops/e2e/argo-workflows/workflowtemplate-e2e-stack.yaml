@@ -85,8 +85,6 @@ spec:
         enum: ["rc", "stable"]
       - name: candidate-id
         value: ""
-      - name: candidate-lock-hash
-        value: ""
       - name: candidate-json
         value: ""
       - name: charts-ref
@@ -503,7 +501,6 @@ spec:
             printf %s "$CANDIDATE_JSON" | jq -e \
               --arg id "$CANDIDATE_ID" \
               --arg channel "$CHANNEL" --arg stable "$stable" \
-              --arg lockhash "{{workflow.parameters.candidate-lock-hash}}" \
               --arg bundle "{{workflow.parameters.charts-ref}}" \
               --arg server "$SERVER_IMAGE" --arg serversha "$SERVER_SRC_REF" \
               --arg serverdigest "{{workflow.parameters.server-image-digest}}" \
@@ -515,7 +512,7 @@ spec:
               --arg consoledigest "{{workflow.parameters.console-image-digest}}" \
               --arg contractdigest "{{workflow.parameters.contract-openapi-digest}}" \
               '.candidateId == $id and .channel == $channel and .componentChannel == "stable" and
-               .lockHash == $lockhash and .bundle.sourceSha == $bundle and
+               .bundle.sourceSha == $bundle and
                .server.version == $server and .server.sourceTag == ("v" + $server) and .server.sourceSha == $serversha and .server.imageDigest == $serverdigest and
                .agent.version == $agent and .agent.sourceTag == ("v" + $agent) and .agent.sourceSha == $agentsha and .agent.imageDigest == $agentdigest and
                .agent.chartVersion == $chart and .agent.chartDigest == $chartdigest and
@@ -526,7 +523,6 @@ spec:
           else
             printf %s "$CANDIDATE_JSON" | jq -e \
               --arg id "$CANDIDATE_ID" --arg channel "$CHANNEL" --arg mode "$MODE" --arg quar "$QUAR" \
-              --arg lockhash "{{workflow.parameters.candidate-lock-hash}}" \
               --arg bundle "{{workflow.parameters.charts-ref}}" \
               --arg workflowPrefix "7K-Inari/inari-release-bundle/.github/workflows/e2e-manual.yaml@" \
               --arg server "$SERVER_IMAGE" --arg serversha "$SERVER_SRC_REF" --arg serversrctag "$SERVER_SRC_TAG" \
@@ -541,7 +537,7 @@ spec:
               --arg consoledigest "{{workflow.parameters.console-image-digest}}" --arg consoleimagetag "$CONSOLE_IMAGE_TAG" \
               --arg contractdigest "{{workflow.parameters.contract-openapi-digest}}" --arg contracttag "$CONTRACT_OPENAPI_IMAGE_TAG" \
               '.candidateId == $id and .channel == $channel and .componentChannel == "debug" and
-               .lockHash == $lockhash and .bundle.sourceSha == $bundle and
+               .bundle.sourceSha == $bundle and
                .runContext.manual == true and .runContext.event == "workflow_dispatch" and
                (.runContext.workflowRef | startswith($workflowPrefix)) and
                .runContext.resolverControlRef == "refs/heads/main" and
@@ -586,7 +582,6 @@ spec:
             --from-literal=mode="$MODE" \
             --from-literal=run-id="$RUN_ID" \
             --from-literal=candidate-id="$CANDIDATE_ID" \
-            --from-literal=candidate-lock-hash="{{workflow.parameters.candidate-lock-hash}}" \
             --from-literal=candidate-json="$CANDIDATE_JSON" \
             --from-literal=charts-ref="{{workflow.parameters.charts-ref}}" \
             --from-literal=server-image="$SERVER_IMAGE" \
@@ -2784,8 +2779,6 @@ spec:
         env:
           - name: CANDIDATE_ID
             value: "{{workflow.parameters.candidate-id}}"
-          - name: LOCK_HASH
-            value: "{{workflow.parameters.candidate-lock-hash}}"
           - name: CANDIDATE_JSON
             value: "{{workflow.parameters.candidate-json}}"
         volumeMounts:
@@ -2803,13 +2796,12 @@ spec:
           CANDIDATE_JSON=$(printf %s "$CANDIDATE_JSON" | jq -c \
             '.runContext.argo = {workflowName: "{{workflow.name}}", workflowUid: "{{workflow.uid}}", s3Prefix: "e2e/{{workflow.uid}}/"}')
           echo "run: {{workflow.parameters.mode}} / {{workflow.uid}} (status {{workflow.status}})"
-          echo "candidate: $CANDIDATE_ID lock=$LOCK_HASH"
+          echo "candidate: $CANDIDATE_ID"
           mkdir -p /artifacts/out
           printf '%s\n' "$CANDIDATE_JSON" > /artifacts/out/candidate.json
           {
             echo "run_id={{workflow.uid}}"
             echo "candidate_id=$CANDIDATE_ID"
-            echo "candidate_lock_hash=$LOCK_HASH"
             echo "mode={{workflow.parameters.mode}}"
             echo "weekly-suite={{workflow.parameters.weekly-suite}}"
             echo "chaos-scenario={{workflow.parameters.chaos-scenario}}"
@@ -2862,8 +2854,7 @@ spec:
               --output /artifacts/out/diagnostics-summary.json \
               --run-id "{{workflow.uid}}" \
               --run-outcome "{{workflow.status}}" \
-              --candidate-id "$CANDIDATE_ID" \
-              --lock-hash "$LOCK_HASH" || generator_rc=$?
+              --candidate-id "$CANDIDATE_ID" || generator_rc=$?
           fi
           if [ "$generator_rc" -ne 0 ] || [ ! -s /artifacts/out/diagnostics-summary.json ]; then
             [ -n "$errorClass" ] || errorClass=generator-exit-nonzero
@@ -2876,7 +2867,6 @@ spec:
               --arg runId "{{workflow.uid}}" \
               --arg runOutcome "{{workflow.status}}" \
               --arg candidateId "$CANDIDATE_ID" \
-              --arg lockHash "$LOCK_HASH" \
               --arg errorClass "$errorClass" \
               --arg pythonAvailable "$python_available" \
               --arg scriptAvailable "$script_available" \
@@ -2884,7 +2874,7 @@ spec:
               --arg outputDirectoryAvailable "$output_directory_available" \
               --arg outputDirectoryWritable "$output_directory_writable" \
               --argjson generatorExitCode "$generator_rc" \
-              '{schemaVersion: 1, runId: $runId, runOutcome: $runOutcome, candidateId: $candidateId, lockHash: $lockHash, suites: [], failedTests: [], truncated: false, omittedFailures: 0, omittedSuites: 0, generationError: true, failedSpecEvidence: false, generationContext: {generatorExitCode: $generatorExitCode, pythonAvailable: $pythonAvailable, scriptAvailable: $scriptAvailable, junitDirectoryAvailable: $junitDirectoryAvailable, outputDirectoryAvailable: $outputDirectoryAvailable, outputDirectoryWritable: $outputDirectoryWritable, errorClass: $errorClass}}' \
+              '{schemaVersion: 1, runId: $runId, runOutcome: $runOutcome, candidateId: $candidateId, suites: [], failedTests: [], truncated: false, omittedFailures: 0, omittedSuites: 0, generationError: true, failedSpecEvidence: false, generationContext: {generatorExitCode: $generatorExitCode, pythonAvailable: $pythonAvailable, scriptAvailable: $scriptAvailable, junitDirectoryAvailable: $junitDirectoryAvailable, outputDirectoryAvailable: $outputDirectoryAvailable, outputDirectoryWritable: $outputDirectoryWritable, errorClass: $errorClass}}' \
               > /artifacts/out/diagnostics-summary.json
           fi
           echo "== portable JUnit, candidate, and manifest evidence archived to S3"

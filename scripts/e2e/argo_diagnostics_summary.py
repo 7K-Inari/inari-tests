@@ -49,7 +49,7 @@ def _message(element):
     return message, "sanitized"
 
 
-def generate_summary(junit_dir, output, run_id, run_outcome, candidate_id, lock_hash):
+def generate_summary(junit_dir, output, run_id, run_outcome, candidate_id):
     suites = []
     failed_tests = []
     total_failures = 0
@@ -103,7 +103,6 @@ def generate_summary(junit_dir, output, run_id, run_outcome, candidate_id, lock_
         "runId": run_id,
         "runOutcome": run_outcome,
         "candidateId": candidate_id,
-        "lockHash": lock_hash,
         "suites": suites,
         "failedTests": failed_tests,
         "truncated": truncated,
@@ -139,9 +138,8 @@ def main():
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--run-outcome", required=True)
     parser.add_argument("--candidate-id", required=True)
-    parser.add_argument("--lock-hash", required=True)
     args = parser.parse_args()
-    generate_summary(args.junit_dir, args.output, args.run_id, args.run_outcome, args.candidate_id, args.lock_hash)
+    generate_summary(args.junit_dir, args.output, args.run_id, args.run_outcome, args.candidate_id)
 
 
 if __name__ == "__main__":

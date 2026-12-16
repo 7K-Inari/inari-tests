@@ -19,7 +19,6 @@ class ExtractionTests(unittest.TestCase):
             "runId": "uid-123",
             "runOutcome": "Failed",
             "candidateId": "sha256:" + "a" * 64,
-            "lockHash": "sha256:" + "b" * 64,
             "suites": [{"name": "ginkgo", "tests": 1, "failures": 1, "errors": 0, "skipped": 0}],
             "failedTests": [{"suite": "ginkgo", "classname": "HA", "name": "rollout", "message": "HA(b): failed", "messageStatus": "sanitized"}],
             "truncated": False,

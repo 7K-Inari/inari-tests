@@ -6,6 +6,7 @@ BUNDLE_DIR=${BUNDLE_DIR:-$(cd "$ROOT/../7K-Inari-inari-release-bundle" && pwd)}
 RELEASE="$BUNDLE_DIR/.github/workflows/release.yaml"
 EDGE="$BUNDLE_DIR/.github/workflows/edge.yml"
 CHART_SYNC="$BUNDLE_DIR/.github/workflows/chart-sync.yml"
+SMOKE="$ROOT/.github/workflows/release-smoke.yaml"
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_contains() { grep -Fq -- "$2" "$1" || fail "$3 (missing '$2' in $1)"; }
@@ -27,5 +28,14 @@ for chart in inari-platform inari-server inari-console inari-platform-graphs; do
   assert_not_contains "$BUNDLE_DIR/charts/$chart/Chart.yaml" 'inari.io/candidate-lock-hash' "$chart must not carry a custom RC lock annotation"
   assert_not_contains "$BUNDLE_DIR/charts/$chart/Chart.yaml" 'inari.io/package-provenance' "$chart must not carry normalized package identity"
 done
+[ -f "$SMOKE" ] || fail "lean release-smoke.yaml is missing"
+assert_contains "$SMOKE" 'scripts/release-resolve.sh' "release smoke must use direct stable-pin resolution"
+assert_contains "$SMOKE" '-p "mode=release"' "release smoke must select release mode"
+assert_contains "$SMOKE" '-p "ha=false"' "release smoke must always be non-HA"
+assert_not_contains "$SMOKE" 'rc-candidate' "release smoke must not call the custom RC resolver"
+assert_not_contains "$SMOKE" 'lockHash' "release smoke must not propagate lock identity"
+assert_not_contains "$SMOKE" 'candidate-lock-hash' "release smoke must not propagate lock annotations"
+assert_not_contains "$SMOKE" 'promotion-receipt' "release smoke must not use promotion receipts"
+assert_not_contains "$SMOKE" 'contentDigest' "release smoke must not use normalized package identity"
 
 printf 'PASS: release workflow tests\n'

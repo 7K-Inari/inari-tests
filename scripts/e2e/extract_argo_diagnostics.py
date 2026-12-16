@@ -11,7 +11,7 @@ MAX_OUTPUT_BYTES = 65536
 MAX_NODES = 32
 
 SUMMARY_KEYS = {
-    "schemaVersion", "runId", "runOutcome", "candidateId", "lockHash",
+    "schemaVersion", "runId", "runOutcome", "candidateId",
     "suites", "failedTests", "truncated", "omittedFailures", "omittedSuites",
     "outputTruncated", "generationError", "generationContext", "failedSpecEvidence",
 }

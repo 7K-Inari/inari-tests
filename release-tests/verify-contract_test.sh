@@ -19,6 +19,7 @@ assert_contains "$CALLED" 'test-charts' "validation must run external chart test
 assert_contains "$CALLED" 'make -C "$GITHUB_WORKSPACE/inari-tests" test-release-helpers' "validation must run recovery helpers through an explicit Makefile path"
 assert_contains "$CALLED" '${{ github.workspace }}/inari-tests' "validation must use absolute testing-repository paths"
 assert_contains "$CALLER" '7K-Inari/inari-tests/.github/workflows/bundle-verify.yaml@main' "caller must use the external reusable workflow"
+assert_contains "$BUNDLE_DIR/.github/workflows/release-e2e.yaml" '7K-Inari/inari-tests/.github/workflows/release-smoke.yaml@main' "release gate must use the lean non-HA smoke workflow"
 assert_contains "$CALLER" 'pull_request:' "caller must run for pull requests"
 assert_contains "$CALLER" 'ARGO_TOKEN' "caller must forward only the Argo credential"
 grep -Eq '^  BUNDLE_REF: [0-9a-f]{40}$' "$CI" || fail "testing CI must pin an exact bundle validation fixture"

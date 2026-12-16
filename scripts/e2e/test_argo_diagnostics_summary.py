@@ -25,8 +25,7 @@ class SummaryTests(unittest.TestCase):
 
     def generate(self):
         return summary.generate_summary(
-            self.junit, self.output, "uid-123", "Failed",
-            "sha256:" + "a" * 64, "sha256:" + "b" * 64,
+            self.junit, self.output, "uid-123", "Failed", "sha256:" + "a" * 64,
         )
 
     def test_failed_junit_becomes_bounded_usable_deterministic_summary(self):
@@ -41,6 +40,7 @@ class SummaryTests(unittest.TestCase):
         second = self.generate()
         self.assertEqual(first, second)
         self.assertEqual("Failed", first["runOutcome"])
+        self.assertNotIn("lockHash", first)
         self.assertEqual(2, len(first["failedTests"]))
         ginkgo = next(item for item in first["failedTests"] if item["suite"] == "ginkgo")
         self.assertEqual("rollout", ginkgo["name"])
