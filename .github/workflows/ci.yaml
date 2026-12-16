@@ -9,8 +9,10 @@ permissions:
   packages: read
 
 env:
-  # Immutable M1 fixture containing the release helpers under validation.
+  # Immutable M1 fixtures containing the release helpers and relocated suites.
   BUNDLE_REF: bac23d24a3c4bd11632ac8f969340f5b6452cdef
+  SERVER_REF: 98d30045f82a54e466de4e055e3f1f827c0ec41f
+  CONSOLE_REF: b3b4372c2c17acef3c1ef7ec3c89fe487d865aac
 
 jobs:
   recovery-tests:
@@ -53,10 +55,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-server
+          ref: ${{ env.SERVER_REF }}
           path: inari-server
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-ui
+          ref: ${{ env.CONSOLE_REF }}
           path: inari-ui
       # 7k-app-of-apps is private to another org; its two pointer assertions
       # remain mandatory locally and are explicitly skipped only in this job.

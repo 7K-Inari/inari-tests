@@ -22,6 +22,10 @@ assert_contains "$CALLER" '7K-Inari/inari-tests/.github/workflows/bundle-verify.
 assert_contains "$CALLER" 'pull_request:' "caller must run for pull requests"
 assert_contains "$CALLER" 'ARGO_TOKEN' "caller must forward only the Argo credential"
 grep -Eq '^  BUNDLE_REF: [0-9a-f]{40}$' "$CI" || fail "testing CI must pin an exact bundle validation fixture"
+grep -Eq '^  SERVER_REF: [0-9a-f]{40}$' "$CI" || fail "split parity must pin an exact server validation fixture"
+grep -Eq '^  CONSOLE_REF: [0-9a-f]{40}$' "$CI" || fail "split parity must pin an exact console validation fixture"
+assert_contains "$CI" 'ref: ${{ env.SERVER_REF }}' "split parity must check out the pinned server fixture"
+assert_contains "$CI" 'ref: ${{ env.CONSOLE_REF }}' "split parity must check out the pinned console fixture"
 bundle_refs=$(grep -Fc 'ref: ${{ env.BUNDLE_REF }}' "$CI" || true)
 [ "$bundle_refs" -eq 2 ] || fail "both testing CI jobs must use the pinned bundle fixture (found $bundle_refs)"
 assert_contains "$CI" "SKIP_APPS_POINTER: '1'" "testing CI must explicitly identify the private pointer check it skips"
