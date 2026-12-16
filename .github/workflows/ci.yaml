@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   recovery-tests:
@@ -18,9 +19,43 @@ jobs:
         with:
           repository: 7K-Inari/inari-release-bundle
           path: 7K-Inari-inari-release-bundle
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+        with:
+          version: v4.3.1
+      - name: Set up helm-unittest
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false --version v1.1.2
       - name: Check shell syntax
         working-directory: inari-tests
         run: bash -n scripts/*.sh release-tests/*.sh
       - name: Recovery helper tests
         working-directory: inari-tests
         run: make test-release-helpers
+      - name: External chart tests
+        working-directory: inari-tests
+        run: make test-charts
+
+  split-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: inari-tests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-release-bundle
+          path: 7K-Inari-inari-release-bundle
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-server
+          path: inari-server
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-ui
+          path: inari-ui
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Group/7k-app-of-apps
+          path: 7k-app-of-apps
+      - name: Split ownership and pointer parity
+        working-directory: inari-tests
+        run: make test-split-parity

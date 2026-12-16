@@ -1,0 +1,61 @@
+name: bundle-verify
+
+on:
+  workflow_call:
+    inputs:
+      bundle-ref:
+        type: string
+        required: true
+      channel:
+        type: string
+        default: rc
+      smoke:
+        type: boolean
+        default: false
+    secrets:
+      ARGO_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      bundle-ref:
+        description: Full inari-release-bundle commit
+        required: true
+        type: string
+      channel:
+        type: choice
+        options: [rc, stable]
+        default: rc
+      smoke:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: inari-tests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-release-bundle
+          ref: ${{ inputs.bundle-ref }}
+          path: 7K-Inari-inari-release-bundle
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+        with:
+          version: v4.3.1
+      - name: Set up helm-unittest
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false --version v1.1.2
+      - name: Check shell syntax
+        working-directory: inari-tests
+        run: bash -n scripts/*.sh release-tests/*.sh
+      - name: Recovery helper tests
+        working-directory: inari-tests
+        run: make test-release-helpers
+      - name: External chart tests
+        working-directory: inari-tests
+        run: scripts/run-chart-tests.sh --bundle-dir "$GITHUB_WORKSPACE/7K-Inari-inari-release-bundle" --test-dir chart-tests
