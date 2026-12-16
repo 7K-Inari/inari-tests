@@ -17,6 +17,14 @@ Run the offline helper tests:
 make test-release-helpers
 ```
 
+Run read-only preflight against an exact bundle commit:
+
+```sh
+make preflight BUNDLE_REF=<full-40-hex-sha>
+```
+
+Preflight adds shell/Helm validation, candidate resolution, deployment-drift audit, chart packaging/collision dry-runs, and offline Argo lint when the CLI is installed. It does not push, open pull requests, submit Argo, or change the environment. Use `make preflight ... --` only through the documented Make variables; strict deployment validation is available directly with `scripts/check-deployment-pins.sh --bundle-dir <path> --strict`.
+
 The tests use fake registries and GitHub/Argo interfaces. They never mutate releases, tags, OCI artifacts, pull requests, or the persistent environment.
 
 ## Ownership boundary
