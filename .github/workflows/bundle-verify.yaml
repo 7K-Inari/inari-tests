@@ -51,11 +51,11 @@ jobs:
       - name: Set up helm-unittest
         run: helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false --version v1.1.2
       - name: Check shell syntax
-        working-directory: inari-tests
+        working-directory: ${{ github.workspace }}/inari-tests
         run: bash -n scripts/*.sh release-tests/*.sh
       - name: Recovery helper tests
-        working-directory: inari-tests
+        working-directory: ${{ github.workspace }}/inari-tests
         run: make test-release-helpers
       - name: External chart tests
-        working-directory: inari-tests
+        working-directory: ${{ github.workspace }}/inari-tests
         run: scripts/run-chart-tests.sh --bundle-dir "$GITHUB_WORKSPACE/7K-Inari-inari-release-bundle" --test-dir chart-tests
