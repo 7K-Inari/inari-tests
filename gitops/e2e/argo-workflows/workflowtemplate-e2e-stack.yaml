@@ -1325,6 +1325,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
       initContainers:
         - name: clone-bundle
           image: alpine/git:2.45.2
@@ -1338,7 +1340,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
       script:
         image: golang:1.26.3-bookworm
@@ -1384,6 +1386,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
 
     # ---------------------------------------------------------- agent-ensure
     # Installs/upgrades the e2e agent (release inari-agent-e2e) onto the
@@ -1573,6 +1577,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
       initContainers:
         - name: clone-bundle
           image: alpine/git:2.45.2
@@ -1586,7 +1592,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
       script:
         # Not the kyverno/chainsaw image: the tests' script steps shell out to
@@ -1620,6 +1626,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
       outputs:
         artifacts:
           - name: junit
@@ -1648,6 +1656,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
         - name: srv
           emptyDir: {}
       initContainers:
@@ -1663,7 +1673,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
         - name: clone-server
           image: alpine/git:2.45.2
@@ -1725,6 +1735,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
           - name: srv
             mountPath: /srv
       outputs:
@@ -1760,6 +1772,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
       initContainers:
         - name: clone-bundle
           image: alpine/git:2.45.2
@@ -1773,7 +1787,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
       script:
         image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -1843,6 +1857,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
       outputs:
         artifacts:
           - name: junit
@@ -1886,6 +1902,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
         - name: srv
           emptyDir: {}
       initContainers:
@@ -1901,7 +1919,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
         - name: clone-server
           image: alpine/git:2.45.2
@@ -1944,6 +1962,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
           - name: srv
             mountPath: /srv
       outputs:
@@ -1980,6 +2000,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
         - name: spec
           emptyDir: {}
         - name: artifacts
@@ -1997,7 +2019,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
         - name: pull-openapi
           image: ghcr.io/oras-project/oras:v1.3.6@sha256:9cfb578be975b762fd898b9d004243d8003aeb807a3e15b2ed212cdd1326c9eb
@@ -2046,6 +2068,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
           - name: spec
             mountPath: /spec
           - name: artifacts
@@ -2108,6 +2132,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
       initContainers:
         - name: clone-bundle
           image: alpine/git:2.45.2
@@ -2121,7 +2147,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
       script:
         image: alpine/k8s:1.35.10
@@ -2244,6 +2270,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
       outputs:
         artifacts:
           - name: junit
@@ -2293,6 +2321,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
         - name: tools
           emptyDir: {}
       initContainers:
@@ -2308,7 +2338,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
         - name: build-driver
           image: golang:1.26.3-bookworm
@@ -2318,7 +2348,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
             - name: tools
               mountPath: /tools
@@ -2382,6 +2412,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
           - name: tools
             mountPath: /tools
       outputs:
@@ -2711,6 +2743,8 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
+        - name: tests
+          emptyDir: {}
       initContainers:
         - name: clone-bundle
           image: alpine/git:2.45.2
@@ -2724,7 +2758,7 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: work
+            - name: tests
               mountPath: /tests
       script:
         image: alpine:3.22
@@ -2739,6 +2773,8 @@ spec:
         volumeMounts:
           - name: work
             mountPath: /work
+          - name: tests
+            mountPath: /tests
         source: |
           set -u
           command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null
