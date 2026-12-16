@@ -50,6 +50,8 @@ for block in re.split(r"(?m)^    - name: ", text)[1:]:
     init, script = remainder.split("      script:", 1)
     if not re.search(r"- name: tests\s+emptyDir:", volumes):
         raise SystemExit(f"{name}: test checkout needs an independent tests emptyDir")
+    if re.search(r"(?m)^            - git init -q /tests", init) or "set -eu\n              git init -q /work" not in init:
+        raise SystemExit(f"{name}: sh -c must run both clones in one fail-fast command, not separate args")
     for section, label in ((init, "init container"), (script, "script container")):
         if not re.search(r"- name: tests\s+mountPath: /tests", section):
             raise SystemExit(f"{name}: {label} must mount the tests volume at /tests")
