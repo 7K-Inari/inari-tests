@@ -4,7 +4,9 @@ Shared validation and targeted diagnostics for the Inari release bundle.
 
 ## Status
 
-M0 recovery tooling is under construction. This repository is not yet a required release gate. Release candidates, deployment decisions, and production state remain owned by `inari-release-bundle` and its maintainers.
+M0 recovery tooling and M1 split parity are complete. The external validation jobs and the live non-HA Argo smoke gate are green. Release candidates, deployment decisions, and production state remain owned by `inari-release-bundle` and its maintainers; no stable/RC publication or production deployment is authorized by this status.
+
+M1 evidence: bundle `2f6b316c867c0d380a73b858123961031c16f127`, candidate `sha256:ac3572c893e1e6e6ddf08669b8624c0755e7d0029402648d0c2eb9e8628eda74`, [run 49925509217](https://github.com/7K-Inari/inari-release-bundle/actions/runs/49925509217). M2 removes the legacy bundle-owned test implementation and simplifies the retained release path.
 
 ## Current recovery tools
 
