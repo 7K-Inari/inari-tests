@@ -29,10 +29,10 @@ jobs:
         run: bash -n scripts/*.sh release-tests/*.sh
       - name: Recovery helper tests
         working-directory: ${{ github.workspace }}/inari-tests
-        run: make test-release-helpers
+        run: make -C "$GITHUB_WORKSPACE/inari-tests" test-release-helpers
       - name: External chart tests
         working-directory: ${{ github.workspace }}/inari-tests
-        run: make test-charts
+        run: make -C "$GITHUB_WORKSPACE/inari-tests" test-charts
 
   split-parity:
     runs-on: ubuntu-latest
@@ -58,4 +58,4 @@ jobs:
           path: 7k-app-of-apps
       - name: Split ownership and pointer parity
         working-directory: ${{ github.workspace }}/inari-tests
-        run: make test-split-parity
+        run: make -C "$GITHUB_WORKSPACE/inari-tests" test-split-parity

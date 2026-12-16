@@ -55,7 +55,9 @@ jobs:
         run: bash -n scripts/*.sh release-tests/*.sh
       - name: Recovery helper tests
         working-directory: ${{ github.workspace }}/inari-tests
-        run: make test-release-helpers
+        run: |
+          test -f "$GITHUB_WORKSPACE/inari-tests/Makefile" || { echo "inari-tests Makefile missing" >&2; find "$GITHUB_WORKSPACE" -maxdepth 3 -name Makefile -print; exit 1; }
+          make -C "$GITHUB_WORKSPACE/inari-tests" test-release-helpers
       - name: External chart tests
         working-directory: ${{ github.workspace }}/inari-tests
-        run: scripts/run-chart-tests.sh --bundle-dir "$GITHUB_WORKSPACE/7K-Inari-inari-release-bundle" --test-dir chart-tests
+        run: make -C "$GITHUB_WORKSPACE/inari-tests" test-charts
