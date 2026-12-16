@@ -11,7 +11,8 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 BUNDLE="$WORK/bundle"
 TESTS="$WORK/tests"
-mkdir -p "$BUNDLE/charts/inari-console/templates" "$TESTS/inari-console" "$WORK/bin"
+mkdir -p "$BUNDLE/charts/inari-console/templates" "$BUNDLE/charts/inari-console/tests" "$TESTS/inari-console" "$WORK/bin"
+printf 'stale source test\n' > "$BUNDLE/charts/inari-console/tests/stale_test.yaml"
 cat > "$BUNDLE/charts/inari-console/Chart.yaml" <<'YAML'
 apiVersion: v2
 name: inari-console
@@ -45,6 +46,10 @@ if [ "${1:-}" = unittest ]; then
     echo 'chart tests were not overlaid' >&2
     exit 1
   }
+  [ ! -e charts/inari-console/tests/stale_test.yaml ] || {
+    echo 'stale source chart tests leaked into the external overlay' >&2
+    exit 1
+  }
   exit 0
 fi
 if [ "${1:-}" = dependency ]; then
@@ -61,6 +66,7 @@ OUTPUT=$(PATH="$WORK/bin:$PATH" "$SCRIPT" --bundle-dir "$BUNDLE" --test-dir "$TE
 STATUS=$?
 set -e
 [ "$STATUS" -eq 0 ] || fail "external chart runner failed: $OUTPUT"
-[ ! -e "$BUNDLE/charts/inari-console/tests" ] || fail "runner modified the source bundle"
+[ -f "$BUNDLE/charts/inari-console/tests/stale_test.yaml" ] || fail "runner modified the source bundle's stale test"
+[ ! -e "$BUNDLE/charts/inari-console/tests/deployment_test.yaml" ] || fail "runner copied external tests into the source bundle"
 grep -Fq 'unittest charts/inari-console' "$HELM_LOG" || fail "runner did not execute chart unittest: $(cat "$HELM_LOG")"
 printf 'PASS: external chart runner tests\n'

@@ -80,8 +80,20 @@ else
   assert_contains "$APPS/apps/7kgroup/inari-e2e-workflows.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "workflow pointer must use inari-tests"
 fi
 
-# Rollback assets remain in the source bundle during parity.
-require_file "$BUNDLE/scripts/e2e/stack/ginkgo_test.go"
-require_file "$BUNDLE/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml"
+# M2 completes the ownership split; rollback remains in Git history, not as
+# a second live test tree. The console deployment assertion is the sole
+# temporary exception until PR #244 is coordinated.
+for path in \
+  scripts/e2e \
+  scripts/tests \
+  gitops/e2e \
+  docs/e2e \
+  charts/inari-platform/tests \
+  charts/inari-server/tests \
+  charts/inari-platform-graphs/tests \
+  charts/inari-console/tests/ha_test.yaml \
+  charts/inari-console/tests/httproute_test.yaml; do
+  [ ! -e "$BUNDLE/$path" ] || fail "legacy bundle test asset remains after the ownership split: $path"
+done
 
 printf 'PASS: split parity tests\n'

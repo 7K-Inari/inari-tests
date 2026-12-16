@@ -31,6 +31,7 @@ for chart in inari-platform inari-server inari-console inari-platform-graphs; do
       printf 'run-chart-tests: no Chart.yaml for %s\n' "$chart" >&2
       exit 1
     }
+    rm -rf "$WORK/charts/$chart/tests"
     cp -a "$TEST_DIR/$chart" "$WORK/charts/$chart/tests"
     if [ "$chart" = inari-server ] && grep -q '^dependencies:' "$WORK/charts/$chart/Chart.yaml"; then
       helm dependency build "$WORK/charts/$chart"
