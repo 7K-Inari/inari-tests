@@ -1338,6 +1338,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
       script:
         image: golang:1.26.3-bookworm
         command: [sh]
@@ -1584,6 +1586,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
       script:
         # Not the kyverno/chainsaw image: the tests' script steps shell out to
         # kubectl, which the scratch image lacks — alpine/k8s has both.
@@ -1659,6 +1663,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
         - name: clone-server
           image: alpine/git:2.45.2
           command: ["/bin/sh", "-c"]
@@ -1767,6 +1773,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
       script:
         image: mcr.microsoft.com/playwright:v1.64.1-noble
         command: [sh]
@@ -1893,6 +1901,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
         - name: clone-server
           image: alpine/git:2.45.2
           command: ["/bin/sh", "-c"]
@@ -1987,6 +1997,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
         - name: pull-openapi
           image: ghcr.io/oras-project/oras:v1.3.6@sha256:9cfb578be975b762fd898b9d004243d8003aeb807a3e15b2ed212cdd1326c9eb
           command: ["/bin/sh", "-c"]
@@ -2109,6 +2121,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
       script:
         image: alpine/k8s:1.35.10
         command: [sh]
@@ -2294,6 +2308,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
         - name: build-driver
           image: golang:1.26.3-bookworm
           command: ["/bin/sh", "-c"]
@@ -2302,6 +2318,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
             - name: tools
               mountPath: /tools
         - name: kubectl
@@ -2706,6 +2724,8 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: work
+              mountPath: /tests
       script:
         image: alpine:3.22
         command: [sh]

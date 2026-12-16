@@ -734,6 +734,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve.outputs.bundle-sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: 7K-Inari/inari-tests
+          ref: main
+          path: test-control
       - name: Checkout trusted manual result control
         if: inputs.manual-debug
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

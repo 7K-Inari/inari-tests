@@ -34,9 +34,13 @@ require_file "$UI/tests/e2e/specs/rbac/role-lifecycle.spec.ts"
 assert_contains "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml" 'https://github.com/7K-Inari/inari-tests.git' "Argo must clone the test repository"
 assert_contains "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml" 'tests-ref' "Argo must accept the test revision"
 assert_contains "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml" '/tests/scripts/e2e' "Argo must run tests from the test checkout"
+mounts=$(grep -c 'mountPath: /tests' "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml" || true)
+[ "$mounts" -ge 9 ] || fail "every test clone must share the work volume at /tests (found $mounts mounts)"
 assert_contains "$ROOT/gitops/e2e/env/inari-server.yaml" 'https://github.com/7K-Inari/inari-tests.git' "e2e test hooks must use inari-tests"
 assert_contains "$ROOT/gitops/e2e/env/project.yaml" 'https://github.com/7K-Inari/inari-tests.git' "e2e project must allow inari-tests"
 
+checkouts=$(grep -c 'path: test-control' "$ROOT/.github/workflows/e2e-candidate.yaml")
+[ "$checkouts" -ge 3 ] || fail "resolve, result, and tunnel jobs all need the test checkout (found $checkouts)"
 assert_contains "$BUNDLE/.github/workflows/release-e2e.yaml" '7K-Inari/inari-tests/.github/workflows/e2e-candidate.yaml@main' "release gate must call external candidate workflow"
 assert_contains "$APPS/apps/7kgroup/inari-e2e-env.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "env pointer must use inari-tests"
 assert_contains "$APPS/apps/7kgroup/inari-e2e-workflows.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "workflow pointer must use inari-tests"
