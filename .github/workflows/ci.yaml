@@ -10,7 +10,7 @@ permissions:
 
 env:
   # Immutable M1 fixtures containing the release helpers and relocated suites.
-  BUNDLE_REF: 8b3cf30b3d90416482c879bd3beecac03fde9818
+  BUNDLE_REF: f4277574dde424c417a375b88d6f7a75ab45c184
   SERVER_REF: 98d30045f82a54e466de4e055e3f1f827c0ec41f
   CONSOLE_REF: b3b4372c2c17acef3c1ef7ec3c89fe487d865aac
 
