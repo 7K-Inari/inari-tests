@@ -107,7 +107,7 @@ spec:
           mkdir -p /artifacts/out
           git init -q /work
           cd /work
-          git remote add origin https://github.com/7K-Inari/inari-release-bundle.git
+          git remote add origin https://github.com/7K-Inari/inari-tests.git
           git fetch -q --depth 1 origin "$REF"
           git checkout -q FETCH_HEAD
           SHA=$(git rev-parse FETCH_HEAD)
@@ -151,7 +151,7 @@ spec:
           image: alpine/git:2.45.2
           command: [sh, -c]
           args:
-            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
+            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
           env:
             - name: REF
               value: "{{inputs.parameters.source-sha}}"
@@ -257,7 +257,7 @@ spec:
           image: alpine/git:2.45.2
           command: [sh, -c]
           args:
-            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
+            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
           env:
             - name: REF
               value: "{{inputs.parameters.source-sha}}"
@@ -319,7 +319,7 @@ spec:
           image: alpine/git:2.45.2
           command: [sh, -c]
           args:
-            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
+            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
           env:
             - name: REF
               value: "{{inputs.parameters.source-sha}}"
@@ -416,7 +416,7 @@ spec:
           image: alpine/git:2.45.2
           command: [sh, -c]
           args:
-            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
+            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
           env:
             - name: REF
               value: "{{inputs.parameters.source-sha}}"
@@ -479,7 +479,7 @@ spec:
           image: alpine/git:2.45.2
           command: [sh, -c]
           args:
-            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
+            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
           env:
             - name: REF
               value: "{{inputs.parameters.source-sha}}"
@@ -538,7 +538,7 @@ spec:
           image: alpine/git:2.45.2
           command: [sh, -c]
           args:
-            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
+            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
           env:
             - name: REF
               value: "{{inputs.parameters.source-sha}}"
@@ -615,7 +615,7 @@ spec:
           image: alpine/git:2.45.2
           command: [sh, -c]
           args:
-            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
+            - git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$REF"
           env:
             - name: REF
               value: "{{inputs.parameters.source-sha}}"

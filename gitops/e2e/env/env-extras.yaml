@@ -12,7 +12,7 @@ metadata:
 spec:
   project: inari-e2e
   source:
-    repoURL: https://github.com/7K-Inari/inari-release-bundle.git
+    repoURL: https://github.com/7K-Inari/inari-tests.git
     targetRevision: main
     path: gitops/e2e/env-extras
     directory:

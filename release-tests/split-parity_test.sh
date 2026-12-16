@@ -63,6 +63,11 @@ print(f"validated {clones} independent test checkout templates")
 PY
 assert_contains "$ROOT/gitops/e2e/env/inari-server.yaml" 'https://github.com/7K-Inari/inari-tests.git' "e2e test hooks must use inari-tests"
 assert_contains "$ROOT/gitops/e2e/env/project.yaml" 'https://github.com/7K-Inari/inari-tests.git' "e2e project must allow inari-tests"
+assert_contains "$ROOT/gitops/e2e/env/env-extras.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "env-extras must be sourced from inari-tests"
+assert_contains "$ROOT/gitops/e2e/env/git-service.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "git-service must be sourced from inari-tests"
+if grep -Fq 'https://github.com/7K-Inari/inari-release-bundle.git' "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-nightly-reset.yaml"; then
+  fail "suspended reset workflow must not depend on deleted bundle test code"
+fi
 
 checkouts=$(grep -c 'path: test-control' "$ROOT/.github/workflows/e2e-candidate.yaml")
 [ "$checkouts" -ge 3 ] || fail "resolve, result, and tunnel jobs all need the test checkout (found $checkouts)"
