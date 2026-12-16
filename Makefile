@@ -14,6 +14,7 @@ test-release-helpers:
 	./release-tests/release-workflow_test.sh
 	./release-tests/chart-sync-bump_test.sh
 	./release-tests/resolve-edge-version_test.sh
+	./release-tests/release-please-prerelease_test.sh
 	./release-tests/chart-runner_test.sh
 	./release-tests/verify-contract_test.sh
 
