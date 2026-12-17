@@ -65,11 +65,11 @@ jobs:
           repository: 7K-Inari/inari-tests
           ref: ${{ github.sha }}
           path: test-control
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
-          version: v4.3.1
-      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
-      - uses: mikefarah/yq@f2944b823f84906a127dbd29e4c2a3e60c4e550e # v4.54.3
+          version: v4.3.3
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2
+      - uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09 # v4.55.1
       - name: Resolve base and one exact override
         id: debug
         env:
