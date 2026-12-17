@@ -524,7 +524,7 @@ spec:
             printf %s "$CANDIDATE_JSON" | jq -e \
               --arg id "$CANDIDATE_ID" --arg channel "$CHANNEL" --arg mode "$MODE" --arg quar "$QUAR" \
               --arg bundle "{{workflow.parameters.charts-ref}}" \
-              --arg workflowPrefix "7K-Inari/inari-release-bundle/.github/workflows/e2e-manual.yaml@" \
+              --arg workflowPrefix "7K-Inari/inari-tests/.github/workflows/debug-component.yaml@" \
               --arg server "$SERVER_IMAGE" --arg serversha "$SERVER_SRC_REF" --arg serversrctag "$SERVER_SRC_TAG" \
               --arg serverdigest "{{workflow.parameters.server-image-digest}}" --arg serverimagetag "$SERVER_IMAGE_TAG" \
               --arg kubeproxydigest "{{workflow.parameters.kubeproxy-image-digest}}" --arg kubeproxytag "$KUBEPROXY_IMAGE_TAG" \
@@ -546,7 +546,8 @@ spec:
                (.debug.resolverControlSha | test("^[a-f0-9]{40}$")) and
                (.debug.baseCandidateId | test("^sha256:[a-f0-9]{64}$")) and .debug.baseCandidateId != .candidateId and
                .debug.schemaVersion == 1 and
-               (.debug.overriddenComponents | length > 0 and length == (unique | length) and all(. == "server" or . == "agent" or . == "console")) and
+               (.debug.overriddenComponents | length == 1 and all(. == "server" or . == "agent" or . == "console")) and
+               .debug.releaseCredit == false and
                .server.version == $server and .server.sourceSha == $serversha and (.server.sourceTag // "") == $serversrctag and
                .server.imageDigest == $serverdigest and .server.imageRef == ("ghcr.io/7k-inari/inari-server:" + $serverimagetag + "@" + $serverdigest) and
                .server.kubeproxyDigest == $kubeproxydigest and .server.kubeproxyRef == ("ghcr.io/7k-inari/inari-kubeproxy:" + $kubeproxytag + "@" + $kubeproxydigest) and
@@ -561,7 +562,9 @@ spec:
                (.console.serverContractSourceSha | test("^[a-f0-9]{40}$"))' >/dev/null \
               || { echo "flattened debug parameters do not match candidate JSON or manual provenance" >&2; exit 1; }
           fi
-          [ "$AGENT_IMAGE" = "{{workflow.parameters.agent-chart-version}}" ] || { echo "agent image/chart versions differ" >&2; exit 1; }
+          if [ "$COMPONENT_CHANNEL" = stable ]; then
+            [ "$AGENT_IMAGE" = "{{workflow.parameters.agent-chart-version}}" ] || { echo "agent image/chart versions differ" >&2; exit 1; }
+          fi
           if [ "$MODE" = release ] || [ "$MODE" = upgrade ]; then
             [ "$QUAR" = "false" ] || { echo "$MODE mode never runs quarantined tests" >&2; exit 1; }
           fi
