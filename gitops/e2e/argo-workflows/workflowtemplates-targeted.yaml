@@ -110,10 +110,12 @@ spec:
           if [ -n "$FOCUS" ]; then
             go test -tags=e2e -count=1 -timeout 40m . \
               -args "--ginkgo.focus=$FOCUS" \
+                    "--ginkgo.fail-on-empty" \
                     "--ginkgo.junit-report=/artifacts/out/junit.xml"
           else
             go test -tags=e2e -count=1 -timeout 40m . \
               -args "--ginkgo.label-filter=$FILTER" \
+                    "--ginkgo.fail-on-empty" \
                     "--ginkgo.junit-report=/artifacts/out/junit.xml"
           fi
         volumeMounts:

@@ -45,7 +45,7 @@ emit_classification() {
       class=publish
       owner=inari-release-bundle
       [ -n "$chart_path" ] || fail "publish classification requires chartPath"
-      next="gh workflow run release.yaml --repo 7K-Inari/inari-release-bundle -f repair-stage=publish -f chart-path=$chart_path"
+      next="gh workflow run release.yaml --repo 7K-Inari/inari-release-bundle -f chart-path=$chart_path"
       ;;
     deployment-proposal)
       class=deployment-proposal

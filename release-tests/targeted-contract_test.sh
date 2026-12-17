@@ -26,6 +26,8 @@ assert_contains "$TEMPLATES" 'https://github.com/7K-Inari/inari-ui.git' "Playwri
 assert_contains "$TEMPLATES" 'https://github.com/7K-Inari/inari-server.git' "k6 must clone the server repository"
 assert_contains "$TEMPLATES" '--ginkgo.label-filter=$FILTER' "Ginkgo must preserve native label filtering"
 assert_contains "$TEMPLATES" '--ginkgo.focus=$FOCUS' "Ginkgo must support exact native spec focus"
+empty_guards=$(grep -c -- '--ginkgo.fail-on-empty' "$TEMPLATES" || true)
+[ "$empty_guards" -eq 2 ] || fail "both Ginkgo selection modes must reject zero matching specs (found $empty_guards guards)"
 assert_contains "$TEMPLATES" 'npx playwright test --config playwright.config.ci.ts' "Playwright must use its owning config"
 assert_contains "$TEMPLATES" 'k6 run --include-system-env-vars' "k6 must execute directly"
 assert_not_contains "$TEMPLATES" 'kind: TestRun' "direct k6 must not recreate the operator control plane"

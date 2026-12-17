@@ -50,7 +50,7 @@ assert_contains "$OUTPUT" 'next=gh workflow run targeted.yaml --repo 7K-Inari/in
 
 classify publish publish 'helm push failed' console '' charts/inari-console
 assert_contains "$OUTPUT" 'class=publish' "wrong publish class"
-assert_contains "$OUTPUT" 'next=gh workflow run release.yaml --repo 7K-Inari/inari-release-bundle -f repair-stage=publish -f chart-path=charts/inari-console' "wrong publish retry"
+assert_contains "$OUTPUT" 'next=gh workflow run release.yaml --repo 7K-Inari/inari-release-bundle -f chart-path=charts/inari-console' "wrong publish retry"
 
 classify proposal deployment-proposal 'missing green smoke'
 assert_contains "$OUTPUT" 'class=deployment-proposal' "wrong proposal class"
