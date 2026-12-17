@@ -81,6 +81,7 @@ export async function createDebugCandidate(base, input, io) {
     repository: definition.repository,
     sourceRepository: definition.sourceRepository,
     sourceSha: input.sourceSha,
+    sourceTag: input.sourceTag,
   });
 
   const debugCandidate = structuredClone(base);
@@ -126,13 +127,21 @@ export function makeDebugIo() {
     const { stdout } = await execFile(command, args, { maxBuffer: 16 * 1024 * 1024 });
     return stdout.trim();
   };
+  const resolveSourceTag = async (repository, tag) => {
+    const output = await run("git", ["ls-remote", "--exit-code", repository, `refs/tags/${tag}`, `refs/tags/${tag}^{}`]);
+    const lines = output.split("\n").filter(Boolean).map((line) => line.split(/\s+/));
+    const dereferenced = lines.find((line) => line[1] === `refs/tags/${tag}^{}`);
+    const selected = dereferenced || lines.find((line) => line[1] === `refs/tags/${tag}`);
+    if (!selected || !SHA.test(selected[0])) throw new Error(`source tag ${tag} did not resolve to a full commit`);
+    return selected[0];
+  };
   return {
     async resolveDigest(ref) {
       const digest = await run("oras", ["resolve", ref]);
       if (!DIGEST.test(digest)) throw new Error(`ORAS returned invalid digest for ${ref}`);
       return digest;
     },
-    async verifyArtifactSource({ ref, repository, sourceSha }) {
+    async verifyArtifactSource({ ref, repository, sourceRepository, sourceSha, sourceTag }) {
       const directory = await mkdtemp(join(tmpdir(), "inari-debug-revision-"));
       try {
         const manifest = JSON.parse(await run("oras", ["manifest", "fetch", ref]));
@@ -148,8 +157,16 @@ export function makeDebugIo() {
           || manifest["org.opencontainers.image.revision"]
           || manifest.annotations?.["org.opencontainers.image.revision"]
           || "";
+        if (!revision) {
+          if (!sourceTag) throw new Error("OCI source revision is missing and no sourceTag fallback was supplied");
+          const actual = await resolveSourceTag(sourceRepository, sourceTag);
+          if (actual !== sourceSha) {
+            throw new Error(`source tag ${sourceTag} resolves to ${actual}, not ${sourceSha}`);
+          }
+          return;
+        }
         if (revision !== sourceSha) {
-          throw new Error(`OCI source revision ${revision || "<missing>"} does not match ${sourceSha}`);
+          throw new Error(`OCI source revision ${revision} does not match ${sourceSha}`);
         }
       } finally {
         await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
