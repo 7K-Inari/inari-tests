@@ -46,7 +46,7 @@ assert_contains "$OUTPUT" 'next=gh workflow run publish.yml --repo 7K-Inari/inar
 classify smoke smoke 'cluster active failed' server 'reports the cluster active'
 assert_contains "$OUTPUT" 'class=smoke' "wrong smoke class"
 assert_contains "$OUTPUT" 'firstFailed=reports the cluster active' "failed spec missing"
-assert_contains "$OUTPUT" 'next=make -C inari-tests debug-component COMPONENT=server REF=<tag@digest> BUNDLE_REF=<full-sha> FILTER=reports the cluster active' "wrong smoke retry"
+assert_contains "$OUTPUT" 'next=gh workflow run targeted.yaml --repo 7K-Inari/inari-tests -f suite=ginkgo -f focus="reports the cluster active" -f tests-ref=main -f server-ref=main -f console-ref=main' "wrong smoke retry"
 
 classify publish publish 'helm push failed' console '' charts/inari-console
 assert_contains "$OUTPUT" 'class=publish' "wrong publish class"

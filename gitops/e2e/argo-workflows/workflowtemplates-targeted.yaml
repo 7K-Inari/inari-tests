@@ -23,6 +23,8 @@ spec:
         value: main
       - name: filter
         value: smoke
+      - name: focus
+        value: ""
       - name: scenario
         value: permissions-cache
         enum: [permissions-cache, login-storm, provisioning-outbox]
@@ -95,6 +97,8 @@ spec:
               secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
           - name: FILTER
             value: "{{workflow.parameters.filter}}"
+          - name: FOCUS
+            value: "{{workflow.parameters.focus}}"
         source: |
           set -eu
           export PATH="/tmp:$PATH"
@@ -103,9 +107,15 @@ spec:
           /tmp/kubectl -n inari-e2e get configmap e2e-handoff >/dev/null
           cd /tests/scripts/e2e/stack
           mkdir -p /artifacts/out
-          go test -tags=e2e -count=1 -timeout 40m . \
-            -args "--ginkgo.label-filter=$FILTER" \
-                  "--ginkgo.junit-report=/artifacts/out/junit.xml"
+          if [ -n "$FOCUS" ]; then
+            go test -tags=e2e -count=1 -timeout 40m . \
+              -args "--ginkgo.focus=$FOCUS" \
+                    "--ginkgo.junit-report=/artifacts/out/junit.xml"
+          else
+            go test -tags=e2e -count=1 -timeout 40m . \
+              -args "--ginkgo.label-filter=$FILTER" \
+                    "--ginkgo.junit-report=/artifacts/out/junit.xml"
+          fi
         volumeMounts:
           - name: tests
             mountPath: /tests
@@ -155,6 +165,8 @@ spec:
         value: main
       - name: filter
         value: "@smoke"
+      - name: focus
+        value: ""
       - name: scenario
         value: permissions-cache
         enum: [permissions-cache, login-storm, provisioning-outbox]
@@ -231,6 +243,8 @@ spec:
             value: "false"
           - name: FILTER
             value: "{{workflow.parameters.filter}}"
+          - name: FOCUS
+            value: "{{workflow.parameters.focus}}"
         source: |
           set -eu
           export PATH="/tmp:$PATH"
@@ -294,6 +308,8 @@ spec:
         value: main
       - name: filter
         value: smoke
+      - name: focus
+        value: ""
       - name: scenario
         value: permissions-cache
         enum: [permissions-cache, login-storm, provisioning-outbox]

@@ -15,6 +15,11 @@ on:
         required: false
         type: string
         default: ""
+      focus:
+        description: Optional exact Ginkgo spec regular expression (ginkgo only)
+        required: false
+        type: string
+        default: ""
       tests-ref:
         description: inari-tests revision for Ginkgo (tag, branch, or full SHA)
         required: true
@@ -50,6 +55,7 @@ jobs:
       ARGO_TOKEN: ${{ secrets.ARGO_TOKEN }}
       SUITE: ${{ inputs.suite }}
       TARGET: ${{ inputs.target }}
+      FOCUS: ${{ inputs.focus }}
       TESTS_REF: ${{ inputs.tests-ref }}
       SERVER_REF: ${{ inputs.server-ref }}
       CONSOLE_REF: ${{ inputs.console-ref }}
@@ -82,6 +88,9 @@ jobs:
               ;;
             *) echo "::error::unsupported suite $SUITE"; exit 1 ;;
           esac
+          if [ "$SUITE" != ginkgo ] && [ -n "$FOCUS" ]; then
+            echo "::error::focus is supported only for Ginkgo"; exit 1
+          fi
           {
             echo "filter=$filter"
             echo "scenario=$scenario"
@@ -107,6 +116,7 @@ jobs:
             -p "server-src-ref=$SERVER_SHA" \
             -p "console-src-ref=$CONSOLE_SHA" \
             -p "filter=$FILTER" \
+            -p "focus=$FOCUS" \
             -p "scenario=$SCENARIO" \
             -p "load-duration=$LOAD_DURATION" \
             -o name)

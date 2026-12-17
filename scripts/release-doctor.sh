@@ -39,7 +39,7 @@ emit_classification() {
     smoke)
       class=smoke
       owner="inari-$component"
-      next="make -C inari-tests debug-component COMPONENT=$component REF=<tag@digest> BUNDLE_REF=<full-sha> FILTER=$failed_spec"
+      next="gh workflow run targeted.yaml --repo 7K-Inari/inari-tests -f suite=ginkgo -f focus=\"$failed_spec\" -f tests-ref=main -f server-ref=main -f console-ref=main"
       ;;
     publish)
       class=publish

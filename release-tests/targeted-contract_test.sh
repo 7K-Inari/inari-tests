@@ -25,6 +25,7 @@ assert_contains "$TEMPLATES" 'https://github.com/7K-Inari/inari-tests.git' "Gink
 assert_contains "$TEMPLATES" 'https://github.com/7K-Inari/inari-ui.git' "Playwright must clone the console repository"
 assert_contains "$TEMPLATES" 'https://github.com/7K-Inari/inari-server.git' "k6 must clone the server repository"
 assert_contains "$TEMPLATES" '--ginkgo.label-filter=$FILTER' "Ginkgo must preserve native label filtering"
+assert_contains "$TEMPLATES" '--ginkgo.focus=$FOCUS' "Ginkgo must support exact native spec focus"
 assert_contains "$TEMPLATES" 'npx playwright test --config playwright.config.ci.ts' "Playwright must use its owning config"
 assert_contains "$TEMPLATES" 'k6 run --include-system-env-vars' "k6 must execute directly"
 assert_not_contains "$TEMPLATES" 'kind: TestRun' "direct k6 must not recreate the operator control plane"
@@ -42,6 +43,7 @@ path_exports=$(grep -Fc 'export PATH="/tmp:$PATH"' "$TEMPLATES" || true)
 assert_contains "$WORKFLOW" 'workflow_dispatch:' "targeted execution must be explicitly dispatched"
 assert_contains "$WORKFLOW" 'options: [ginkgo, playwright, k6]' "dispatch must select exactly one runner"
 assert_contains "$WORKFLOW" 'workflowtemplate/e2e-target-' "dispatch must select one isolated template"
+assert_contains "$WORKFLOW" '-p "focus=$FOCUS"' "dispatch must pass exact Ginkgo focus"
 assert_contains "$WORKFLOW" 'release credit: none' "dispatch must be marked diagnostic-only"
 assert_not_contains "$WORKFLOW" 'candidate.json' "targeted dispatch must not create a release candidate"
 
