@@ -36,6 +36,8 @@ safe_directories=$(grep -c 'git config --global --add safe.directory' "$TEMPLATE
 [ "$safe_directories" -eq 3 ] || fail "each non-root init clone must mark its checkout safe (found $safe_directories)"
 artifact_policies=$(grep -c 'fsGroupChangePolicy: OnRootMismatch' "$TEMPLATES" || true)
 [ "$artifact_policies" -eq 3 ] || fail "each targeted pod must make root-owned artifact volumes writable (found $artifact_policies)"
+path_exports=$(grep -Fc 'export PATH="/tmp:$PATH"' "$TEMPLATES" || true)
+[ "$path_exports" -eq 2 ] || fail "Ginkgo and Playwright must expose their downloaded kubectl on PATH (found $path_exports)"
 
 assert_contains "$WORKFLOW" 'workflow_dispatch:' "targeted execution must be explicitly dispatched"
 assert_contains "$WORKFLOW" 'options: [ginkgo, playwright, k6]' "dispatch must select exactly one runner"

@@ -97,6 +97,7 @@ spec:
             value: "{{workflow.parameters.filter}}"
         source: |
           set -eu
+          export PATH="/tmp:$PATH"
           curl -sfL -o /tmp/kubectl https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
           chmod +x /tmp/kubectl
           /tmp/kubectl -n inari-e2e get configmap e2e-handoff >/dev/null
@@ -232,6 +233,7 @@ spec:
             value: "{{workflow.parameters.filter}}"
         source: |
           set -eu
+          export PATH="/tmp:$PATH"
           curl -sfL -o /tmp/kubectl https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
           chmod +x /tmp/kubectl
           /tmp/kubectl -n inari-e2e get configmap e2e-handoff >/dev/null
