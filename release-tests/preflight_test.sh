@@ -90,7 +90,8 @@ case "${1:-}" in
       esac
     done
     mkdir -p "$destination"
-    tar -czf "$destination/$(basename "$chart_path")-$version.tgz" -C "$chart_path" .
+    tar -czf "$destination/$(basename "$chart_path")-$version.tgz" \
+      -C "$(dirname "$chart_path")" "$(basename "$chart_path")"
     ;;
   pull)
     echo 'Error: chart not found' >&2

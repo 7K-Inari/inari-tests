@@ -230,6 +230,14 @@ test_new_package_digest_ignores_source_mtime() {
   assert_eq "$first" "$second" "package digest changed with irrelevant source mtimes"
 }
 
+test_new_package_is_loadable_by_helm() {
+  run_publish absent false true
+  assert_eq "$STATUS" 0 "normal real-Helm publish should succeed: $OUTPUT"
+  if ! "$REAL_HELM" show chart "$REGISTRY_PACKAGE" >/dev/null 2>&1; then
+    fail "new package must retain a Helm-loadable chart root"
+  fi
+}
+
 test_push_error_propagates() {
   run_publish push-failure false
   assert_eq "$STATUS" 42 "helm push status should propagate"
@@ -253,6 +261,7 @@ test_dns_error_fails_before_push
 test_ambiguous_404_fails_before_push
 test_legacy_package_is_idempotent_after_fresh_checkout
 test_new_package_digest_ignores_source_mtime
+test_new_package_is_loadable_by_helm
 test_push_error_propagates
 test_normal_publish_pushes_and_verifies
 printf 'PASS: publish-chart tests\n'
