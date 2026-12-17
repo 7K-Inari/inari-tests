@@ -26,9 +26,9 @@ jobs:
           repository: 7K-Inari/inari-release-bundle
           ref: ${{ env.BUNDLE_REF }}
           path: 7K-Inari-inari-release-bundle
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
-          version: v4.3.1
+          version: v4.3.3
       - name: Set up helm-unittest
         run: helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false --version v1.1.2
       - name: Check shell syntax
