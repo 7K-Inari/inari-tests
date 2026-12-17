@@ -3,9 +3,9 @@
 # upstream GHCR tag@digest selected by the immutable candidate.
 #
 # Baseline is the NON-HA app trim (1 server replica, memory cache, no
-# kubeproxy, single-node NATS with R=1 streams). Candidate image tags are
-# applied per run by env-prep; release and targeted Ginkgo/Playwright smoke
-# execute through Argo rather than a second PostSync assertion framework.
+# kubeproxy). The existing R=3 stream requires the known-good three-node NATS
+# cluster; application HA is not emulated. Candidate image tags are applied by
+# env-prep; smoke executes through Argo rather than a PostSync assertion framework.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -37,7 +37,7 @@ spec:
           nats:
             enabled: false
             url: nats://nats:4222
-            streamReplicas: 1
+            streamReplicas: 3
           # kubectl gateway is covered by the deferred docker-only suite
           # (manual/kubectl-tunnel.sh); its image is published
           # only at server release time — enabling it here would

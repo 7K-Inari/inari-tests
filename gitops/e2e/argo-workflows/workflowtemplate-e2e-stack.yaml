@@ -613,7 +613,7 @@ spec:
                 tag: $tag,
                 pullPolicy: "Always"
               },
-              nats: {enabled: false, url: "nats://nats:4222", streamReplicas: 1},
+              nats: {enabled: false, url: "nats://nats:4222", streamReplicas: 3},
               kubeproxy: {enabled: false},
               keycloak: {
                 baseUrl: "http://keycloak-service:8080",
@@ -667,11 +667,12 @@ spec:
             keycloakClientId: "inari-ui",
             apiBaseUrl: "/api/v1"
           }')
-          # Single-node NATS with R=1 streams for non-HA smoke.
+          # Preserve the known-good three-node NATS/R=3 baseline; application
+          # tiers remain non-HA and no stream-topology migration is attempted.
           NATS_VALUES=$(jq -nc '{
             fullnameOverride: "nats",
             config: {
-              cluster: {enabled: false},
+              cluster: {enabled: true, replicas: 3},
               jetstream: {
                 enabled: true,
                 fileStore: {
@@ -1315,11 +1316,11 @@ spec:
         tasks:
           - name: resolve-restore
             template: resolve-restore
-            when: "{{workflow.parameters.restore-candidate-json}} != \"\""
+            when: "{{workflow.parameters.restore-candidate-json}}"
           - name: restore-env
             template: env-prep
             depends: resolve-restore
-            when: "{{workflow.parameters.restore-candidate-json}} != \"\""
+            when: "{{workflow.parameters.restore-candidate-json}}"
             arguments:
               parameters:
                 - name: stage
@@ -1345,7 +1346,7 @@ spec:
           - name: restore-agent
             template: agent-ensure
             depends: restore-env
-            when: "{{workflow.parameters.restore-candidate-json}} != \"\""
+            when: "{{workflow.parameters.restore-candidate-json}}"
             arguments:
               parameters:
                 - name: agent-image

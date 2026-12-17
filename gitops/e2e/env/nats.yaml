@@ -1,6 +1,6 @@
-# inari-e2e-nats — single-node JetStream for non-HA persistent smoke.
-# One replica and R=1 streams minimize environment cost and avoid all HA/reset
-# topology transitions. Production durability is not a test prerequisite.
+# inari-e2e-nats — JetStream event bus for the persistent environment (wave 1).
+# The existing R=3 stream cannot recover in non-clustered mode. Keep the known-good
+# three-node cluster while server/console/agent remain non-HA; do not flip topology.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -21,7 +21,8 @@ spec:
         fullnameOverride: nats
         config:
           cluster:
-            enabled: false
+            enabled: true
+            replicas: 3
           jetstream:
             enabled: true
             fileStore:

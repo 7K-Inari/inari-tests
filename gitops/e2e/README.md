@@ -7,8 +7,8 @@
 
 Both follow `inari-tests/main`. Child workloads run in `inari-e2e`; Argo
 Application definitions are created in the `argocd` namespace. The environment
-uses one PostgreSQL instance, single-node NATS with R=1 streams, one server
-replica, and no kubeproxy.
+uses one PostgreSQL instance, the known-good three-node NATS/R=3 cluster
+(required by the persisted stream), one server replica, and no kubeproxy.
 
 ## Prerequisites
 
