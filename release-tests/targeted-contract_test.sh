@@ -32,6 +32,8 @@ assert_not_contains "$TEMPLATES" 'k6-operator' "direct k6 must not depend on k6-
 assert_contains "$TEMPLATES" 'runAsNonRoot: true' "targeted pods must run non-root"
 assert_contains "$TEMPLATES" 'allowPrivilegeEscalation: false' "targeted containers must forbid privilege escalation"
 assert_contains "$TEMPLATES" 'type: RuntimeDefault' "targeted pods must use the default seccomp profile"
+safe_directories=$(grep -c 'git config --global --add safe.directory' "$TEMPLATES" || true)
+[ "$safe_directories" -eq 3 ] || fail "each non-root init clone must mark its checkout safe (found $safe_directories)"
 
 assert_contains "$WORKFLOW" 'workflow_dispatch:' "targeted execution must be explicitly dispatched"
 assert_contains "$WORKFLOW" 'options: [ginkgo, playwright, k6]' "dispatch must select exactly one runner"

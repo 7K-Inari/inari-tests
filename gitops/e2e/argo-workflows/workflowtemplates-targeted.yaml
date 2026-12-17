@@ -47,12 +47,16 @@ spec:
           args:
             - |
               set -eu
+              git config --global --add safe.directory /tests
               git init -q /tests
               cd /tests
               git remote add origin https://github.com/7K-Inari/inari-tests.git
               git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}"
               git checkout -q FETCH_HEAD
               test "$(git rev-parse FETCH_HEAD)" = "{{workflow.parameters.tests-ref}}"
+          env:
+            - name: HOME
+              value: /tmp
           volumeMounts:
             - name: tests
               mountPath: /tests
@@ -169,12 +173,16 @@ spec:
           args:
             - |
               set -eu
+              git config --global --add safe.directory /console
               git init -q /console
               cd /console
               git remote add origin https://github.com/7K-Inari/inari-ui.git
               git fetch -q --depth 1 origin "{{workflow.parameters.console-src-ref}}"
               git checkout -q FETCH_HEAD
               test "$(git rev-parse FETCH_HEAD)" = "{{workflow.parameters.console-src-ref}}"
+          env:
+            - name: HOME
+              value: /tmp
           volumeMounts:
             - name: console
               mountPath: /console
@@ -298,12 +306,16 @@ spec:
           args:
             - |
               set -eu
+              git config --global --add safe.directory /server
               git init -q /server
               cd /server
               git remote add origin https://github.com/7K-Inari/inari-server.git
               git fetch -q --depth 1 origin "{{workflow.parameters.server-src-ref}}"
               git checkout -q FETCH_HEAD
               test "$(git rev-parse FETCH_HEAD)" = "{{workflow.parameters.server-src-ref}}"
+          env:
+            - name: HOME
+              value: /tmp
           volumeMounts:
             - name: server
               mountPath: /server
