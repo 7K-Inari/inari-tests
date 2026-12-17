@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BUNDLE_DIR=${BUNDLE_DIR:-$(cd "$ROOT/../7K-Inari-inari-release-bundle" && pwd)}
 SCRIPT="$BUNDLE_DIR/scripts/publish-chart.sh"
+REAL_HELM=$(command -v helm)
+export REAL_HELM
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_eq() { [ "$1" = "$2" ] || fail "$3 (expected '$2', got '$1')"; }
@@ -34,12 +36,13 @@ metadata:
 data:
   value: test
 YAML
-  cat > "$SANDBOX/package.tgz" <<'TGZ'
-fixture chart package bytes
-TGZ
-  cat > "$SANDBOX/other.tgz" <<'TGZ'
-different chart package bytes
-TGZ
+  mkdir -p "$SANDBOX/package-src/inari-console/templates"
+  cp "$CHART/Chart.yaml" "$SANDBOX/package-src/inari-console/Chart.yaml"
+  cp "$CHART/values.yaml" "$SANDBOX/package-src/inari-console/values.yaml"
+  cp "$CHART/templates/configmap.yaml" "$SANDBOX/package-src/inari-console/templates/configmap.yaml"
+  tar -czf "$SANDBOX/package.tgz" -C "$SANDBOX/package-src" .
+  printf 'different: true\n' > "$SANDBOX/package-src/inari-console/templates/other.yaml"
+  tar -czf "$SANDBOX/other.tgz" -C "$SANDBOX/package-src" .
 
   cat > "$SANDBOX/bin/helm" <<'FAKE'
 #!/usr/bin/env bash
@@ -65,7 +68,11 @@ case "$command_name" in
     done
     name=$(basename "$chart_path")
     mkdir -p "$destination"
-    cp "$FIXTURE_PACKAGE" "$destination/$name-$version.tgz"
+    if [ "${REAL_HELM_PACKAGE:-false}" = true ]; then
+      "$REAL_HELM" package "$chart_path" --version "$version" --destination "$destination"
+    else
+      cp "$FIXTURE_PACKAGE" "$destination/$name-$version.tgz"
+    fi
     ;;
   pull)
     repository=$1
@@ -82,6 +89,14 @@ case "$command_name" in
     if [ "$REGISTRY_MODE" = uncertain ]; then
       echo 'Error: registry request timed out' >&2
       exit 23
+    fi
+    if [ "$REGISTRY_MODE" = dns-error ]; then
+      echo 'Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io: no such host' >&2
+      exit 23
+    fi
+    if [ "$REGISTRY_MODE" = ambiguous-404 ]; then
+      echo 'Error: registry returned HTTP 404' >&2
+      exit 24
     fi
     if [ ! -f "$REGISTRY_PACKAGE" ]; then
       echo 'Error: chart not found' >&2
@@ -122,17 +137,29 @@ FAKE
 }
 
 run_publish() {
-  local mode=$1 dry_run=${2:-false}
+  local mode=$1 dry_run=${2:-false} real_helm=${3:-false}
   make_sandbox
   export HELM_LOG="$SANDBOX/helm.log" ORAS_LOG="$SANDBOX/oras.log"
   export FIXTURE_PACKAGE="$SANDBOX/package.tgz"
   export REGISTRY_MODE="$mode"
   export REGISTRY_PACKAGE="$SANDBOX/registry/inari-console-1.2.3.tgz"
-  if [ "$mode" = identical ]; then
-    cp "$SANDBOX/package.tgz" "$REGISTRY_PACKAGE"
-  elif [ "$mode" = collision ]; then
-    cp "$SANDBOX/other.tgz" "$REGISTRY_PACKAGE"
-  fi
+  export REAL_HELM_PACKAGE="$real_helm"
+  case "$mode" in
+    identical)
+      cp "$SANDBOX/package.tgz" "$REGISTRY_PACKAGE"
+      ;;
+    collision)
+      cp "$SANDBOX/other.tgz" "$REGISTRY_PACKAGE"
+      ;;
+    legacy)
+      [ "$real_helm" = true ] || fail "legacy package test requires real Helm"
+      "$REAL_HELM" package "$CHART" --version 1.2.3 --destination "$SANDBOX/registry" >/dev/null
+      find "$CHART" -type f -exec touch -d '2020-01-01 00:00:00 UTC' {} +
+      ;;
+    absent-mtime)
+      find "$CHART" -type f -exec touch -d '2020-01-01 00:00:00 UTC' {} +
+      ;;
+  esac
   : > "$HELM_LOG"
   : > "$ORAS_LOG"
   local args=(--chart-path "$CHART" --version 1.2.3)
@@ -175,6 +202,34 @@ test_uncertain_registry_fails_closed() {
   assert_not_contains "$(cat "$HELM_LOG")" 'push ' "uncertain registry response must not push"
 }
 
+test_dns_error_fails_before_push() {
+  run_publish dns-error false
+  assert_eq "$STATUS" 23 "DNS status should propagate"
+  assert_contains "$OUTPUT" 'no such host' "DNS error missing"
+  assert_not_contains "$(cat "$HELM_LOG")" 'push ' "DNS uncertainty must not push"
+}
+
+test_ambiguous_404_fails_before_push() {
+  run_publish ambiguous-404 false
+  assert_eq "$STATUS" 24 "ambiguous registry status should propagate"
+  assert_not_contains "$(cat "$HELM_LOG")" 'push ' "ambiguous HTTP 404 must not prove absence"
+}
+
+test_legacy_package_is_idempotent_after_fresh_checkout() {
+  run_publish legacy false true
+  assert_eq "$STATUS" 0 "equivalent legacy chart should be idempotent across source mtimes: $OUTPUT"
+  assert_contains "$OUTPUT" 'already-published=true' "fresh-checkout idempotency marker missing"
+  assert_not_contains "$(cat "$HELM_LOG")" 'push ' "equivalent existing chart must not be pushed again"
+}
+
+test_new_package_digest_ignores_source_mtime() {
+  run_publish absent true true
+  first=$(sed -n 's/^packageDigest=//p' <<<"$OUTPUT")
+  run_publish absent-mtime true true
+  second=$(sed -n 's/^packageDigest=//p' <<<"$OUTPUT")
+  assert_eq "$first" "$second" "package digest changed with irrelevant source mtimes"
+}
+
 test_push_error_propagates() {
   run_publish push-failure false
   assert_eq "$STATUS" 42 "helm push status should propagate"
@@ -194,6 +249,10 @@ test_dry_run_absent
 test_existing_identical_is_idempotent
 test_collision_fails_before_push
 test_uncertain_registry_fails_closed
+test_dns_error_fails_before_push
+test_ambiguous_404_fails_before_push
+test_legacy_package_is_idempotent_after_fresh_checkout
+test_new_package_digest_ignores_source_mtime
 test_push_error_propagates
 test_normal_publish_pushes_and_verifies
 printf 'PASS: publish-chart tests\n'
