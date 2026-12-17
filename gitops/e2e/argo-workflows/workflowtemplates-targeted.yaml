@@ -35,10 +35,13 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       volumes:
         - name: tests
+          emptyDir: {}
+        - name: artifacts
           emptyDir: {}
       initContainers:
         - name: clone-tests
@@ -105,6 +108,8 @@ spec:
         volumeMounts:
           - name: tests
             mountPath: /tests
+          - name: artifacts
+            mountPath: /artifacts
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -161,10 +166,13 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       volumes:
         - name: console
+          emptyDir: {}
+        - name: artifacts
           emptyDir: {}
       initContainers:
         - name: clone-tests
@@ -238,6 +246,8 @@ spec:
         volumeMounts:
           - name: console
             mountPath: /console
+          - name: artifacts
+            mountPath: /artifacts
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -294,10 +304,13 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       volumes:
         - name: server
+          emptyDir: {}
+        - name: artifacts
           emptyDir: {}
       initContainers:
         - name: clone-tests
@@ -366,6 +379,8 @@ spec:
         volumeMounts:
           - name: server
             mountPath: /server
+          - name: artifacts
+            mountPath: /artifacts
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
