@@ -1,0 +1,168 @@
+name: targeted
+
+# Explicitly selected, attach-only diagnostics. Exactly one runner executes;
+# no release candidate or release credit is created.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Runner to execute
+        required: true
+        type: choice
+        options: [ginkgo, playwright, k6]
+      target:
+        description: Ginkgo label filter, Playwright grep, or k6 scenario
+        required: false
+        type: string
+        default: ""
+      tests-ref:
+        description: inari-tests revision for Ginkgo (tag, branch, or full SHA)
+        required: true
+        type: string
+        default: main
+      server-ref:
+        description: inari-server revision for k6 (tag, branch, or full SHA)
+        required: true
+        type: string
+        default: main
+      console-ref:
+        description: inari-ui revision for Playwright (tag, branch, or full SHA)
+        required: true
+        type: string
+        default: main
+      load-duration:
+        description: Optional short k6 duration override
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      ARGO_SERVER: argo-workflows.7kgroup.org:443
+      ARGO_SECURE: "true"
+      ARGO_HTTP1: "true"
+      ARGO_TOKEN: ${{ secrets.ARGO_TOKEN }}
+      SUITE: ${{ inputs.suite }}
+      TARGET: ${{ inputs.target }}
+      TESTS_REF: ${{ inputs.tests-ref }}
+      SERVER_REF: ${{ inputs.server-ref }}
+      CONSOLE_REF: ${{ inputs.console-ref }}
+      LOAD_DURATION: ${{ inputs.load-duration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Resolve exact diagnostic inputs
+        id: input
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$ARGO_TOKEN" || { echo "::error::ARGO_TOKEN is required (full Bearer header)"; exit 1; }
+          resolve() {
+            local repository=$1 requested=$2 output=$3 sha
+            sha=$(gh api "repos/$repository/commits/$requested" --jq .sha)
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::$repository revision did not resolve to a full commit"; exit 1; }
+            echo "$output=$sha" >> "$GITHUB_OUTPUT"
+          }
+          resolve 7K-Inari/inari-tests "$TESTS_REF" tests-sha
+          resolve 7K-Inari/inari-server "$SERVER_REF" server-sha
+          resolve 7K-Inari/inari-ui "$CONSOLE_REF" console-sha
+          case "$SUITE" in
+            ginkgo) filter=${TARGET:-smoke}; scenario=permissions-cache ;;
+            playwright) filter=${TARGET:-@smoke}; scenario=permissions-cache ;;
+            k6)
+              filter=smoke
+              scenario=${TARGET:-permissions-cache}
+              [[ "$scenario" =~ ^(permissions-cache|login-storm|provisioning-outbox)$ ]] || { echo "::error::unknown k6 scenario $scenario"; exit 1; }
+              ;;
+            *) echo "::error::unsupported suite $SUITE"; exit 1 ;;
+          esac
+          {
+            echo "filter=$filter"
+            echo "scenario=$scenario"
+          } >> "$GITHUB_OUTPUT"
+      - name: Install argo CLI
+        run: |
+          curl -sfL -o argo.gz https://github.com/argoproj/argo-workflows/releases/download/v4.1.6/argo-linux-amd64.gz
+          gunzip -f argo.gz
+          chmod +x argo
+          sudo mv argo /usr/local/bin/argo
+      - name: Submit one isolated runner
+        id: submit
+        env:
+          TESTS_SHA: ${{ steps.input.outputs.tests-sha }}
+          SERVER_SHA: ${{ steps.input.outputs.server-sha }}
+          CONSOLE_SHA: ${{ steps.input.outputs.console-sha }}
+          FILTER: ${{ steps.input.outputs.filter }}
+          SCENARIO: ${{ steps.input.outputs.scenario }}
+        run: |
+          set -euo pipefail
+          name=$(argo submit --from "workflowtemplate/e2e-target-$SUITE" -n inari-e2e \
+            -p "tests-ref=$TESTS_SHA" \
+            -p "server-src-ref=$SERVER_SHA" \
+            -p "console-src-ref=$CONSOLE_SHA" \
+            -p "filter=$FILTER" \
+            -p "scenario=$SCENARIO" \
+            -p "load-duration=$LOAD_DURATION" \
+            -o name)
+          uid=$(argo get -n inari-e2e "$name" -o json | jq -r '.metadata.uid // empty')
+          test -n "$uid" || { echo "Argo did not return a workflow UID" >&2; exit 1; }
+          echo "wf-name=$name" >> "$GITHUB_OUTPUT"
+          echo "wf-uid=$uid" >> "$GITHUB_OUTPUT"
+          echo "submitted $SUITE run $name ($uid); release credit: none"
+      - name: Wait for the isolated runner
+        id: wait
+        env:
+          WF: ${{ steps.submit.outputs.wf-name }}
+        run: |
+          set -uo pipefail
+          rc=1
+          for i in $(seq 1 60); do
+            phase=$(argo get -n inari-e2e "$WF" -o json 2>/dev/null | jq -r '.status.phase // empty' || true)
+            echo "[$i/60] $(date -u +%H:%M:%SZ) phase=${phase:-unknown}"
+            case "$phase" in
+              Succeeded) rc=0; break;;
+              Failed|Error) rc=1; break;;
+            esac
+            sleep 60
+          done
+          argo get -n inari-e2e "$WF" 2>/dev/null | tail -25 || true
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: Record targeted evidence
+        if: always()
+        env:
+          WF: ${{ steps.submit.outputs.wf-name }}
+          WF_UID: ${{ steps.submit.outputs.wf-uid }}
+          TESTS_SHA: ${{ steps.input.outputs.tests-sha }}
+          SERVER_SHA: ${{ steps.input.outputs.server-sha }}
+          CONSOLE_SHA: ${{ steps.input.outputs.console-sha }}
+          FILTER: ${{ steps.input.outputs.filter }}
+          SCENARIO: ${{ steps.input.outputs.scenario }}
+          RC: ${{ steps.wait.outputs.rc }}
+        run: |
+          set -euo pipefail
+          conclusion=failure
+          [ "${RC:-1}" -ne 0 ] || conclusion=success
+          jq -n \
+            --arg suite "$SUITE" --arg testsRef "$TESTS_SHA" --arg serverRef "$SERVER_SHA" \
+            --arg consoleRef "$CONSOLE_SHA" --arg filter "$FILTER" --arg scenario "$SCENARIO" \
+            --arg workflow "$WF" --arg uid "$WF_UID" --arg conclusion "$conclusion" \
+            '{schemaVersion:1,kind:"targeted-diagnostic",releaseCredit:false,suite:$suite,testsRef:$testsRef,serverRef:$serverRef,consoleRef:$consoleRef,filter:$filter,scenario:$scenario,workflow:$workflow,uid:$uid,conclusion:$conclusion}' \
+            > targeted.json
+          echo "release credit: none; native evidence: e2e/$WF_UID/targeted/$SUITE/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: targeted-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: targeted.json
+          if-no-files-found: error
+      - name: Targeted result
+        if: always()
+        env:
+          RC: ${{ steps.wait.outputs.rc }}
+        run: exit "${RC:-1}"

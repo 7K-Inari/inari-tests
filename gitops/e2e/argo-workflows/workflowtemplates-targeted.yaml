@@ -1,0 +1,374 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: e2e-target-ginkgo
+  namespace: inari-e2e
+  labels:
+    app.kubernetes.io/part-of: inari-e2e-workflows
+spec:
+  entrypoint: main
+  serviceAccountName: e2e-runner
+  archiveLogs: true
+  activeDeadlineSeconds: 3600
+  ttlStrategy:
+    secondsAfterSuccess: 86400
+    secondsAfterFailure: 604800
+  arguments:
+    parameters:
+      - name: tests-ref
+        value: main
+      - name: server-src-ref
+        value: main
+      - name: console-src-ref
+        value: main
+      - name: filter
+        value: smoke
+      - name: scenario
+        value: permissions-cache
+        enum: [permissions-cache, login-storm, provisioning-outbox]
+      - name: load-duration
+        value: ""
+  templates:
+    - name: main
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: tests
+          emptyDir: {}
+      initContainers:
+        - name: clone-tests
+          image: alpine/git:2.45.2
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              git init -q /tests
+              cd /tests
+              git remote add origin https://github.com/7K-Inari/inari-tests.git
+              git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}"
+              git checkout -q FETCH_HEAD
+              test "$(git rev-parse FETCH_HEAD)" = "{{workflow.parameters.tests-ref}}"
+          volumeMounts:
+            - name: tests
+              mountPath: /tests
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      script:
+        image: golang:1.26.3-bookworm
+        command: [sh]
+        envFrom:
+          - configMapRef:
+              name: e2e-env-contract
+        env:
+          - name: HOME
+            value: /tmp
+          - name: GOPATH
+            value: /tmp/go
+          - name: GOCACHE
+            value: /tmp/go-cache
+          - name: GOMODCACHE
+            value: /tmp/go-mod
+          - name: E2E_RUN_ID
+            value: "{{workflow.uid}}"
+          - name: E2E_MODE
+            value: smoke
+          - name: E2E_HA
+            value: "false"
+          - name: E2E_USER
+            value: dev-admin
+          - name: E2E_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
+          - name: FILTER
+            value: "{{workflow.parameters.filter}}"
+        source: |
+          set -eu
+          curl -sfL -o /tmp/kubectl https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
+          chmod +x /tmp/kubectl
+          /tmp/kubectl -n inari-e2e get configmap e2e-handoff >/dev/null
+          cd /tests/scripts/e2e/stack
+          mkdir -p /artifacts/out
+          go test -tags=e2e -count=1 -timeout 40m . \
+            -args "--ginkgo.label-filter=$FILTER" \
+                  "--ginkgo.junit-report=/artifacts/out/junit.xml"
+        volumeMounts:
+          - name: tests
+            mountPath: /tests
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+      outputs:
+        artifacts:
+          - name: junit
+            path: /artifacts/out/junit.xml
+            archive:
+              none: {}
+            s3:
+              bucket: argo-workflows-artifacts
+              endpoint: garage.garage.svc.cluster.local:3900
+              insecure: true
+              region: garage
+              accessKeySecret: {name: argo-workflows-s3-credentials, key: ACCESS_KEY_ID}
+              secretKeySecret: {name: argo-workflows-s3-credentials, key: ACCESS_SECRET_KEY}
+              key: e2e/{{workflow.uid}}/targeted/ginkgo/junit.xml
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: e2e-target-playwright
+  namespace: inari-e2e
+  labels:
+    app.kubernetes.io/part-of: inari-e2e-workflows
+spec:
+  entrypoint: main
+  serviceAccountName: e2e-runner
+  archiveLogs: true
+  activeDeadlineSeconds: 3600
+  ttlStrategy:
+    secondsAfterSuccess: 86400
+    secondsAfterFailure: 604800
+  arguments:
+    parameters:
+      - name: tests-ref
+        value: main
+      - name: server-src-ref
+        value: main
+      - name: console-src-ref
+        value: main
+      - name: filter
+        value: "@smoke"
+      - name: scenario
+        value: permissions-cache
+        enum: [permissions-cache, login-storm, provisioning-outbox]
+      - name: load-duration
+        value: ""
+  templates:
+    - name: main
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: console
+          emptyDir: {}
+      initContainers:
+        - name: clone-tests
+          image: alpine/git:2.45.2
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              git init -q /console
+              cd /console
+              git remote add origin https://github.com/7K-Inari/inari-ui.git
+              git fetch -q --depth 1 origin "{{workflow.parameters.console-src-ref}}"
+              git checkout -q FETCH_HEAD
+              test "$(git rev-parse FETCH_HEAD)" = "{{workflow.parameters.console-src-ref}}"
+          volumeMounts:
+            - name: console
+              mountPath: /console
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      script:
+        image: mcr.microsoft.com/playwright:v1.64.1-noble
+        command: [sh]
+        envFrom:
+          - configMapRef:
+              name: e2e-env-contract
+        env:
+          - name: E2E_RUN_ID
+            value: "{{workflow.uid}}"
+          - name: E2E_MODE
+            value: smoke
+          - name: E2E_USER
+            value: dev-admin
+          - name: E2E_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
+          - name: E2E_OPERATOR_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: operator-password}
+          - name: E2E_EDITOR_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: editor-password}
+          - name: E2E_VIEWER_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: viewer-password}
+          - name: E2E_MEMBER_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: member-password}
+          - name: INCLUDE_QUARANTINED
+            value: "false"
+          - name: FILTER
+            value: "{{workflow.parameters.filter}}"
+        source: |
+          set -eu
+          curl -sfL -o /tmp/kubectl https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
+          chmod +x /tmp/kubectl
+          /tmp/kubectl -n inari-e2e get configmap e2e-handoff >/dev/null
+          cd /console/tests/e2e
+          npm ci --no-audit --no-fund
+          mkdir -p /artifacts/out /artifacts/report
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE=test-results/junit.xml \
+            npx playwright test --config playwright.config.ci.ts \
+              --grep "$FILTER" --grep-invert @quarantine
+          cp test-results/junit.xml /artifacts/out/junit.xml
+          [ ! -d playwright-report ] || cp -r playwright-report/. /artifacts/report/
+        volumeMounts:
+          - name: console
+            mountPath: /console
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+      outputs:
+        artifacts:
+          - name: junit
+            path: /artifacts/out/junit.xml
+            archive:
+              none: {}
+            s3:
+              bucket: argo-workflows-artifacts
+              endpoint: garage.garage.svc.cluster.local:3900
+              insecure: true
+              region: garage
+              accessKeySecret: {name: argo-workflows-s3-credentials, key: ACCESS_KEY_ID}
+              secretKeySecret: {name: argo-workflows-s3-credentials, key: ACCESS_SECRET_KEY}
+              key: e2e/{{workflow.uid}}/targeted/playwright/junit.xml
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: e2e-target-k6
+  namespace: inari-e2e
+  labels:
+    app.kubernetes.io/part-of: inari-e2e-workflows
+spec:
+  entrypoint: main
+  serviceAccountName: e2e-runner
+  archiveLogs: true
+  activeDeadlineSeconds: 2700
+  ttlStrategy:
+    secondsAfterSuccess: 86400
+    secondsAfterFailure: 604800
+  arguments:
+    parameters:
+      - name: tests-ref
+        value: main
+      - name: server-src-ref
+        value: main
+      - name: console-src-ref
+        value: main
+      - name: filter
+        value: smoke
+      - name: scenario
+        value: permissions-cache
+        enum: [permissions-cache, login-storm, provisioning-outbox]
+      - name: load-duration
+        value: ""
+  templates:
+    - name: main
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: server
+          emptyDir: {}
+      initContainers:
+        - name: clone-tests
+          image: alpine/git:2.45.2
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              git init -q /server
+              cd /server
+              git remote add origin https://github.com/7K-Inari/inari-server.git
+              git fetch -q --depth 1 origin "{{workflow.parameters.server-src-ref}}"
+              git checkout -q FETCH_HEAD
+              test "$(git rev-parse FETCH_HEAD)" = "{{workflow.parameters.server-src-ref}}"
+          volumeMounts:
+            - name: server
+              mountPath: /server
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      script:
+        image: grafana/k6@sha256:ae824aa6906ce242156163462367cbcba7065efc2d365969ae41b282f1acc9f5
+        command: [sh]
+        envFrom:
+          - configMapRef:
+              name: e2e-env-contract
+        env:
+          - name: E2E_RUN_ID
+            value: "{{workflow.uid}}"
+          - name: E2E_SCENARIO
+            value: "{{workflow.parameters.scenario}}"
+          - name: E2E_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
+          - name: E2E_OPERATOR_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: operator-password}
+          - name: E2E_EDITOR_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: editor-password}
+          - name: E2E_VIEWER_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: viewer-password}
+          - name: E2E_MEMBER_PASSWORD
+            valueFrom:
+              secretKeyRef: {name: inari-e2e-personas, key: member-password}
+          - name: LOAD_DURATION
+            value: "{{workflow.parameters.load-duration}}"
+        source: |
+          set -eu
+          mkdir -p /artifacts/out
+          set +e
+          k6 run --include-system-env-vars "/server/test/load/{{workflow.parameters.scenario}}.js" \
+            > /artifacts/out/runner.log 2>&1
+          rc=$?
+          set -e
+          cat /artifacts/out/runner.log
+          awk '/---K6-JUNIT-BEGIN---/{f=1;next}/---K6-JUNIT-END---/{f=0}f' \
+            /artifacts/out/runner.log > /artifacts/out/junit.xml
+          exit "$rc"
+        volumeMounts:
+          - name: server
+            mountPath: /server
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+      outputs:
+        artifacts:
+          - name: junit
+            path: /artifacts/out/junit.xml
+            archive:
+              none: {}
+            s3:
+              bucket: argo-workflows-artifacts
+              endpoint: garage.garage.svc.cluster.local:3900
+              insecure: true
+              region: garage
+              accessKeySecret: {name: argo-workflows-s3-credentials, key: ACCESS_KEY_ID}
+              secretKeySecret: {name: argo-workflows-s3-credentials, key: ACCESS_SECRET_KEY}
+              key: e2e/{{workflow.uid}}/targeted/k6/junit.xml

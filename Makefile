@@ -17,6 +17,7 @@ test-release-helpers:
 	./release-tests/release-please-prerelease_test.sh
 	./release-tests/bootstrap-smoke_test.sh
 	node --test release-tests/release-resolve.test.mjs
+	./release-tests/targeted-contract_test.sh
 	./release-tests/chart-runner_test.sh
 	./release-tests/verify-contract_test.sh
 
