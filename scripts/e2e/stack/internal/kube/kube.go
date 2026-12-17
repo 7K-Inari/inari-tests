@@ -222,7 +222,7 @@ func Scale(ns, resource string, replicas int, timeout string) error {
 // the container's own user, and kubectl exec lands as that user. This needs
 // NO secret access, so least-privilege runners (the live env's e2e-runner
 // can exec but must not read inari-db) can query — the same posture as the
-// chainsaw bootstrap probes (gitops/e2e/argo-workflows/rbac.yaml). Fallback:
+// bundle bootstrap probes (gitops/e2e/argo-workflows/rbac.yaml). Fallback:
 // the inari-db secret's URI, for environments where pod-local auth is
 // disabled.
 func PSQLInari(ns, sql string) (string, error) {

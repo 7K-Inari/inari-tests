@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kube"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kube"
 )
 
 // Client targets http://inari-server:8080/api/v1 (cluster-internal DNS).

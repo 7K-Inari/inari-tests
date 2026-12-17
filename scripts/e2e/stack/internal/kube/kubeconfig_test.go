@@ -32,22 +32,23 @@ func TestKubeconfigEnvDecision(t *testing.T) {
 	if got := kubeconfigEnv(); got != "" {
 		t.Fatalf("kubeconfigEnv = %q, want empty (explicit KUBECONFIG wins)", got)
 	}
-	// No KUBECONFIG, no ~/.kube/config, in-cluster env present, and the SA
-	// token readable → render. This test environment has no SA token, so the
-	// result must be empty (dev laptop behavior) even with the env vars set.
+	// No KUBECONFIG and no in-cluster service host → never render, regardless
+	// of whether the host happens to mount an SA token (CI and developer hosts differ).
 	t.Setenv("KUBECONFIG", "")
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	if got := kubeconfigEnv(); got != "" {
-		t.Fatalf("kubeconfigEnv = %q, want empty without an SA token", got)
+		t.Fatalf("kubeconfigEnv = %q, want empty outside a cluster", got)
 	}
-	// A ~/.kube/config under the home dir suppresses the render too.
+	// A ~/.kube/config under the home dir suppresses the render even in-cluster.
 	if err := os.MkdirAll(filepath.Join(home, ".kube"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, ".kube", "config"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
 	if got := kubeconfigEnv(); got != "" {
 		t.Fatalf("kubeconfigEnv = %q, want empty with ~/.kube/config present", got)
 	}

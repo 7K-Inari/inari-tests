@@ -5,12 +5,13 @@ import { createDebugCandidate } from "../scripts/debug-component.mjs";
 
 const base = {
   schemaVersion: 1,
-  resolverVersion: 4,
+  resolverVersion: 5,
   channel: "rc",
   componentChannel: "stable",
   candidateId: `sha256:${"a".repeat(64)}`,
   runContext: { runId: "42", runAttempt: "1" },
   bundle: { sourceSha: "1".repeat(40), charts: {} },
+  testControl: { sourceSha: "6".repeat(40) },
   server: {
     version: "4.1.7",
     sourceSha: "2".repeat(40),
@@ -37,10 +38,11 @@ const base = {
   },
 };
 
-function input(component, overrideRef) {
+function input(component, overrideRef, chartRef = "") {
   return {
     component,
     overrideRef,
+    chartRef,
     sourceSha: "5".repeat(40),
     sourceTag: "edge-test",
     controlSha: "6".repeat(40),
@@ -51,11 +53,15 @@ function input(component, overrideRef) {
   };
 }
 
-function io(expectedDigest, sourceSha = "5".repeat(40)) {
+function io(expectedDigest, sourceSha = "5".repeat(40), chart = null) {
   return {
     async resolveDigest() { return expectedDigest; },
     async verifyArtifactSource({ sourceSha: actual }) {
       if (actual !== sourceSha) throw new Error("sourceSha mismatch");
+    },
+    async readAgentChart() {
+      if (!chart) throw new Error("unexpected chart read");
+      return chart;
     },
   };
 }
@@ -80,14 +86,32 @@ describe("single-component diagnostic override", () => {
     assert.notEqual(debugCandidate.candidateId, base.candidateId);
   });
 
-  it("allows an agent image-only override without mutating its base chart", async () => {
+  it("requires and applies a matching agent image and chart override", async () => {
     const digest = `sha256:${"0".repeat(64)}`;
-    const overrideRef = `ghcr.io/7k-inari/inari-agent:edge-test@${digest}`;
-    const { debugCandidate, restoreCandidate } = await createDebugCandidate(base, input("agent", overrideRef), io(digest));
+    const overrideRef = `ghcr.io/7k-inari/inari-agent:v0.7.1-edge.1@${digest}`;
+    const chartRef = `ghcr.io/7k-inari/charts/inari-agent:0.7.1-edge.1@${digest}`;
+    await assert.rejects(
+      createDebugCandidate(base, input("agent", overrideRef), io(digest)),
+      /chart tag@digest|chartRef/,
+    );
+    const { debugCandidate, restoreCandidate } = await createDebugCandidate(
+      base,
+      input("agent", overrideRef, chartRef),
+      io(digest, "5".repeat(40), { version: "0.7.1-edge.1", appVersion: "v0.7.1-edge.1" }),
+    );
     assert.equal(debugCandidate.agent.imageRef, overrideRef);
-    assert.equal(debugCandidate.agent.chartRef, base.agent.chartRef);
-    assert.equal(debugCandidate.agent.chartVersion, base.agent.chartVersion);
+    assert.equal(debugCandidate.agent.chartRef, chartRef);
+    assert.equal(debugCandidate.agent.version, "0.7.1-edge.1");
+    assert.equal(debugCandidate.agent.chartVersion, "0.7.1-edge.1");
     assert.deepEqual(restoreCandidate, base);
+    await assert.rejects(
+      createDebugCandidate(
+        base,
+        input("agent", overrideRef, chartRef),
+        io(digest, "5".repeat(40), { version: "0.7.1-edge.1", appVersion: "v0.7.0" }),
+      ),
+      /version\/appVersion.*does not match/,
+    );
   });
 
   it("rejects tag-only references and moved tags", async () => {

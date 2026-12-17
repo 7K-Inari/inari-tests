@@ -40,6 +40,9 @@ jobs:
       - name: External chart tests
         working-directory: ${{ github.workspace }}/inari-tests
         run: make -C "$GITHUB_WORKSPACE/inari-tests" test-charts
+      - name: Retained e2e unit and discovery tests
+        working-directory: ${{ github.workspace }}/inari-tests
+        run: make -C "$GITHUB_WORKSPACE/inari-tests" test-e2e-unit
 
   split-parity:
     runs-on: ubuntu-latest

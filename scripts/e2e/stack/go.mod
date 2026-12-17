@@ -1,4 +1,4 @@
-module 7k-inari/inari-release-bundle/scripts/e2e/stack
+module 7k-inari/inari-tests/scripts/e2e/stack
 
 go 1.26.3
 

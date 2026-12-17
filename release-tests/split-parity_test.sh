@@ -61,17 +61,17 @@ if clones == 0:
     raise SystemExit("no independent inari-tests clones found")
 print(f"validated {clones} independent test checkout templates")
 PY
-assert_contains "$ROOT/gitops/e2e/env/inari-server.yaml" 'https://github.com/7K-Inari/inari-tests.git' "e2e test hooks must use inari-tests"
+assert_contains "$ROOT/gitops/e2e/env/inari-server.yaml" 'https://github.com/7K-Inari/inari-release-bundle.git' "server chart source must remain in the release bundle"
+if grep -Fq 'chainsaw-hooks' "$ROOT/gitops/e2e/env/inari-server.yaml"; then
+  fail "server Application must not retain a Chainsaw PostSync source"
+fi
 assert_contains "$ROOT/gitops/e2e/env/project.yaml" 'https://github.com/7K-Inari/inari-tests.git' "e2e project must allow inari-tests"
 assert_contains "$ROOT/gitops/e2e/env/env-extras.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "env-extras must be sourced from inari-tests"
 assert_contains "$ROOT/gitops/e2e/env/git-service.yaml" 'repoURL: https://github.com/7K-Inari/inari-tests.git' "git-service must be sourced from inari-tests"
-if grep -Fq 'https://github.com/7K-Inari/inari-release-bundle.git' "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-nightly-reset.yaml"; then
-  fail "suspended reset workflow must not depend on deleted bundle test code"
-fi
 
 checkouts=$(grep -c 'path: test-control' "$ROOT/.github/workflows/release-smoke.yaml")
 [ "$checkouts" -ge 2 ] || fail "resolve and result jobs both need the test checkout (found $checkouts)"
-assert_contains "$BUNDLE/.github/workflows/release-e2e.yaml" '7K-Inari/inari-tests/.github/workflows/release-smoke.yaml@main' "release gate must call the lean external smoke workflow"
+grep -Eq '7K-Inari/inari-tests/.github/workflows/release-smoke.yaml@[0-9a-f]{40}' "$BUNDLE/.github/workflows/release-e2e.yaml" || fail "release gate must pin the lean external smoke workflow to a full commit"
 assert_contains "$ROOT/.github/workflows/release-smoke.yaml" '-p "ha=false"' "release smoke must always select the non-HA leg"
 for path in scripts/rc-candidate.mjs scripts/rc-candidate.sh scripts/tests .github/workflows/e2e-candidate.yaml; do
   [ ! -e "$ROOT/$path" ] || fail "legacy central candidate asset remains: $path"
@@ -100,6 +100,29 @@ for path in \
   charts/inari-console/tests/ha_test.yaml \
   charts/inari-console/tests/httproute_test.yaml; do
   [ ! -e "$BUNDLE/$path" ] || fail "legacy bundle test asset remains after the ownership split: $path"
+done
+
+# Deferred frameworks and component-owned duplicates must not be archived centrally.
+for path in \
+  scripts/e2e/api \
+  scripts/e2e/fuzz \
+  scripts/e2e/load \
+  scripts/e2e/template-fixture \
+  scripts/e2e/chaos \
+  scripts/e2e/reset \
+  scripts/e2e/chainsaw \
+  scripts/e2e/ui/specs/rbac \
+  scripts/e2e/ui/specs/settings \
+  scripts/e2e/ui/specs/tenants \
+  scripts/e2e/ui/specs/visual \
+  scripts/e2e/ui/specs/a11y \
+  scripts/e2e/ui/quarantine-issues.mjs \
+  scripts/e2e/stack/internal/kind \
+  scripts/e2e/stack/suite/provision.go \
+  gitops/e2e/chainsaw-hooks \
+  gitops/e2e/argo-workflows/chaos-rbac.yaml \
+  gitops/e2e/argo-workflows/workflowtemplate-e2e-nightly-reset.yaml; do
+  [ ! -e "$ROOT/$path" ] || fail "deferred or duplicate central asset remains: $path"
 done
 
 printf 'PASS: split parity tests\n'

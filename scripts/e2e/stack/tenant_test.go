@@ -5,13 +5,13 @@ package stack_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/suite"
+	"7k-inari/inari-tests/scripts/e2e/stack/suite"
 )
 
 // Tenant phase: platform group sync → org_creator tuple, /me/permissions,
 // creator auto-membership via outbox, outbox drain through the NATS relay,
 // cache-layer metrics.
-var _ = Describe("Tenant", Label(suite.LabelP0), Label(suite.LabelTenants), func() {
+var _ = Describe("Tenant", Label(suite.LabelSmoke), Label(suite.LabelTenants), func() {
 	It("HA(c) companion: converges on a single OpenFGA store", func() {
 		if !env.HA {
 			Skip("E2E_HA != 1: single-store assertion runs on the HA leg only")

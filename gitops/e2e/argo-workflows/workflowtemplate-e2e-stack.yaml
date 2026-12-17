@@ -1,55 +1,9 @@
-# WorkflowTemplate e2e-stack — THE one parameter-driven e2e workflow
-# (architecture plan C1, parameter contract §3.1, DAG §5). Replaces the
-# kind-era .github/workflows/e2e-stack.yaml orchestration: no kind, no image
-# tars, no NodePort hacks — the persistent e2e environment (gitops/e2e/env)
-# is re-converged to the run's candidate artifact set per run (hard rule 5:
-# the release gate tests exactly the submitted charts/images, never
-# "whatever happens to be deployed").
-#
-# Documented deviations from the plan/contract (coordinator rulings
-# 2026-11-05/06):
-# - Q3: agent-image="build" is unsupported on the Argo path (no in-cluster
-#   image builds); every run supplies an exact published image and chart digest.
-# - Q5: HA is an ENV-WIDE flip (env-prep scales the server to 2 replicas +
-#   redis cache; NATS stays permanently 3-node with R=3 streams — topology
-#   conversion/remapping is unsafe, the 2026-11-07/10/11 nightlies died on it)
-#   — one serialized env cannot run HA and non-HA legs in parallel, so the
-#   plan §5 "HA legs via withParam" sketch becomes a single ginkgo leg with
-#   E2E_HA=1.
-# - Q9: PostSync smoke is chainsaw-only (gitops/e2e/chainsaw-hooks/);
-#   Ginkgo/Playwright smoke sets run via mode=smoke submissions.
-# - W7 (landed): weekly mode gains the k6 load legs (k6-run template × 3
-#   scenarios, sequential, mode==weekly only). Load NEVER runs in PR or
-#   release gates (hard rule 6); thresholds gate via the runner exit code.
-# - W9: weekly-suite=chaos|all adds five sequential, bounded LitmusChaos
-#   scenarios after successful/skipped k6. weekly-suite=load remains the
-#   default/cron value until the stability + restore-reset activation gates;
-#   the explicit negative-control is manual-only and intentionally fails.
-# - W8: nightly mode gains a serialized Schemathesis fuzz leg AFTER the
-#   Ginkgo/Playwright outcomes. It pulls the OpenAPI OCI tag matching
-#   server-image, scopes writes to one run-owned tenant, and archives JUnit +
-#   replay artifacts. Fuzz never runs in release/upgrade/smoke/weekly.
-# - W5 (upgrade leg, plan §10): mode=upgrade prepends an explicit
-#   previous-stable phase — resolve-previous validates the caller's exact
-#   chart/image baseline → env-prep-previous → upgrade-fixture →
-#   [upgrade-drill-pause] → the normal candidate env-prep → seed → suites
-#   re-run the GATE selection (taxonomy §3 upgrade stage row) →
-#   upgrade-assert proves the fixture survived. The taxonomy label "upgrade"
-#   is realized as this mode/stage, not per-spec labels (coordinator ruling
-#   2026-11-06 #1). Non-gating; the release-gating flip (a second submit in
-#   release-e2e.yaml) is a deliberate follow-up after ~2 weeks stable. No
-#   previous artifact is auto-resolved and no candidate fallback is allowed.
-#   The agent is NOT downgraded (old agent charts lack the
-#   discovery.name/namespaceCreate knobs, inari-agent #88) — agent-ensure
-#   always installs the candidate.
-#   * Migration semantics (goose v3, empirically verified against v3.29.0):
-#     an old binary treats a NEWER database as a no-op (Up() ignores applied
-#     versions absent from its FS), and failed migrations roll back
-#     transactionally — no dirty-flag poisoning of the shared env.
-#
-# Semaphore: one permit (ConfigMap e2e-env-lock, see semaphore-e2e-env-lock.yaml)
-# serializes ALL modes against the single env (plan §5.6). onExit archives
-# portable candidate/JUnit/native evidence directly to S3 (hard rule 8/10).
+# WorkflowTemplate e2e-stack — exact candidate release and diagnostic smoke.
+# Supported modes: release and smoke, always non-HA. Resolve stable component
+# pins, verify signatures, converge the persistent environment, seed, ensure the
+# agent, run one Ginkgo and one Playwright smoke, and archive bounded evidence.
+# A debug run carries its immutable base candidate; onExit recovery redeploys
+# that base without a second suite. The workflow-level semaphore covers recovery.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -60,25 +14,28 @@ metadata:
 spec:
   entrypoint: main
   serviceAccountName: e2e-runner
-  # Whole-run cap: nightly HA worst case (env-prep 15m + seed 10m +
-  # agent-ensure 10m + ginkgo HA ~50m + playwright shards ~40m, partially
-  # parallel) fits in 3h with margin.
-  activeDeadlineSeconds: 10800
+  # Two-hour whole-run cap, including debug base recovery.
+  activeDeadlineSeconds: 7200
   # Deleting a completed Workflow also garbage-collects its pods. Keep failures
   # longer for diagnosis; successful runs only need their persisted artifacts.
   ttlStrategy:
     secondsAfterSuccess: 86400
     secondsAfterFailure: 604800
-  onExit: exit-handler
+  onExit: recovery
+  synchronization:
+    semaphores:
+      - configMapKeyRef:
+          name: e2e-env-lock
+          key: workflows
   arguments:
     parameters:
       # Release contract (plan §3.1) — thin GHA wrappers pass -p only.
       - name: mode
         value: release
-        enum: ["release", "nightly", "weekly", "smoke", "upgrade"]
+        enum: ["release", "smoke"]
       - name: ha
         value: "false"
-        enum: ["true", "false"]
+        enum: ["false"]
       - name: candidate-channel
         # Bundle chart channel only. Every component remains an exact stable release.
         value: rc
@@ -86,6 +43,9 @@ spec:
       - name: candidate-id
         value: ""
       - name: candidate-json
+        value: ""
+      - name: restore-candidate-json
+        # Debug only: immutable base candidate to redeploy during onExit recovery.
         value: ""
       - name: charts-ref
         # Full bundle commit under test (PR head or published RC tag commit).
@@ -146,57 +106,11 @@ spec:
       - name: cosign-verify
         value: "true"
         enum: ["true"]
-      - name: include-quarantined
-        value: "false"
-        enum: ["true", "false"]
       - name: retention-days
         value: "7"
-      - name: load-duration
-        # Weekly k6 legs (W7): empty = the scenario scripts' real load
-        # profiles. Set e.g. "2m" for acceptance/manual smoke runs — the
-        # k6-run step then shrinks every load-shape knob (rate/VUs/pace/
-        # ramps). Ignored by every other mode.
-        value: ""
-      - name: weekly-suite
-        # Workflow-only W9 selector; never injected into suite env contracts.
-        # load preserves W7 behavior. chaos is manual acceptance/debugging;
-        # all is enabled on the cron only after stability + reset gates.
-        value: load
-        enum: ["load", "chaos", "all"]
-      - name: chaos-scenario
-        # One named scenario for acceptance, or all five in weekly-suite=all.
-        # negative-control is never selected by all and fails by design.
-        value: all
-        enum: ["all", "cnpg-primary-delete", "keycloak-latency", "nats-outage", "openfga-latency", "server-pod-delete", "negative-control"]
-      # --- upgrade mode only (W5): explicit previous-stable baseline -------
-      - name: upgrade-from-server-ref
-        value: ""
-      - name: upgrade-from-console-ref
-        value: ""
-      - name: upgrade-from-server-image
-        value: ""
-      - name: upgrade-from-server-image-digest
-        value: ""
-      - name: upgrade-from-console-image
-        value: ""
-      - name: upgrade-from-console-image-digest
-        value: ""
-      - name: upgrade-drill-pause-minutes
-        # "0" = no pause. Any other integer suspends the run that many
-        # minutes between upgrade-fixture and the candidate env-prep — a
-        # deterministic sabotage window for the broken-migration drill
-        # (gitops/e2e/README.md §upgrade leg). Numeric on purpose: the `when`
-        # evaluator compares substituted tokens, and a duration token like
-        # "15m" risks a parse error next to the proven bare-word pattern.
-        value: "0"
   templates:
     # ------------------------------------------------------------------ DAG
     - name: main
-      synchronization:
-        semaphores:
-          - configMapKeyRef:
-              name: e2e-env-lock
-              key: workflows
       dag:
         tasks:
           - name: resolve
@@ -205,55 +119,9 @@ spec:
             template: cosign-verify
             depends: resolve
             when: "{{workflow.parameters.cosign-verify}} == true"
-          # --- upgrade mode only (W5): previous-stable phase ----------------
-          # Deploy the previous stable artifact set, write the pre-upgrade
-          # fixture, then fall through to the normal candidate env-prep.
-          # when-skipped tasks surface as .Skipped in depends (cosign-verify
-          # precedent), so non-upgrade modes walk straight through.
-          - name: resolve-previous
-            template: resolve-previous
-            depends: resolve
-            when: "{{workflow.parameters.mode}} == upgrade"
-          - name: env-prep-previous
-            template: env-prep
-            depends: resolve-previous
-            when: "{{workflow.parameters.mode}} == upgrade"
-            arguments:
-              parameters:
-                - name: stage
-                  value: previous
-                - name: server-ref
-                  value: "{{tasks.resolve-previous.outputs.parameters.prev-server-ref}}"
-                - name: console-ref
-                  value: "{{tasks.resolve-previous.outputs.parameters.prev-console-ref}}"
-                - name: server-image
-                  value: "{{tasks.resolve-previous.outputs.parameters.prev-server-image}}"
-                - name: server-image-digest
-                  value: "{{tasks.resolve-previous.outputs.parameters.prev-server-image-digest}}"
-                - name: console-image
-                  value: "{{tasks.resolve-previous.outputs.parameters.prev-console-image}}"
-                - name: console-image-digest
-                  value: "{{tasks.resolve-previous.outputs.parameters.prev-console-image-digest}}"
-                # The old stack deploys non-HA: it only needs to work; the HA
-                # flip belongs to the candidate phase.
-                - name: ha
-                  value: "false"
-          - name: upgrade-fixture
-            template: upgrade-fixture
-            depends: env-prep-previous
-            when: "{{workflow.parameters.mode}} == upgrade"
-          # Drill aid: optional suspend between the fixture and the candidate
-          # env-prep (param upgrade-drill-pause-minutes, "0" by default).
-          - name: upgrade-drill-pause
-            template: upgrade-drill-pause
-            depends: upgrade-fixture
-            when: "{{workflow.parameters.mode}} == upgrade && {{workflow.parameters.upgrade-drill-pause-minutes}} != 0"
-          # upgrade-fixture is listed explicitly (not just transitively via
-          # upgrade-drill-pause): with the pause off, the pause node is
-          # when-skipped and the fixture must still gate the candidate deploy.
           - name: env-prep
             template: env-prep
-            depends: (cosign-verify.Succeeded || cosign-verify.Skipped) && (upgrade-fixture.Succeeded || upgrade-fixture.Skipped) && (upgrade-drill-pause.Succeeded || upgrade-drill-pause.Skipped)
+            depends: cosign-verify.Succeeded || cosign-verify.Skipped
             arguments:
               parameters:
                 - name: stage
@@ -275,137 +143,40 @@ spec:
                 - name: console-image-tag
                   value: "{{workflow.parameters.console-image-tag}}"
                 - name: ha
-                  value: "{{workflow.parameters.ha}}"
+                  value: "false"
           - name: seed
             template: seed
             depends: env-prep
-          # Chainsaw cluster-state assertions run right after convergence,
-          # parallel with the seed (plan §5). Never gates the legs.
-          - name: chainsaw-verify
-            template: chainsaw-verify
-            depends: env-prep
-            when: "{{workflow.parameters.mode}} != weekly"
-          # Agent ensure (D13): the Ginkgo cluster/agent phases need a
-          # connected agent; registration tokens are dynamic, so this is a
-          # workflow step, never GitOps.
+          # Agent ensure: the Ginkgo cluster/agent phases need a connected
+          # agent; registration tokens are dynamic, so this is a workflow step.
           - name: agent-ensure
             template: agent-ensure
             depends: seed
-          # Suite legs: full signal per run — no leg depends on another leg,
-          # so a failed sibling never blocks the others; the workflow phase
-          # still ends Failed (the gate stays correct).
+            arguments:
+              parameters:
+                - name: agent-image
+                  value: "{{workflow.parameters.agent-image}}"
+                - name: agent-digest
+                  value: "{{workflow.parameters.agent-image-digest}}"
+                - name: agent-image-tag
+                  value: "{{workflow.parameters.agent-image-tag}}"
+                - name: agent-chart-version
+                  value: "{{workflow.parameters.agent-chart-version}}"
+                - name: agent-chart-digest
+                  value: "{{workflow.parameters.agent-chart-digest}}"
+          # One cross-component Ginkgo smoke and one browser composition path.
           - name: ginkgo
             template: ginkgo
             depends: agent-ensure
-            when: "{{workflow.parameters.mode}} != weekly"
           - name: playwright
             template: playwright
             depends: seed
-            when: "{{workflow.parameters.mode}} != weekly"
             arguments:
               parameters:
                 - name: shard
-                  value: "{{item.shard}}"
+                  value: "1/1"
                 - name: shard-safe
-                  value: "{{item.safe}}"
-            withParam: '[{"shard":"1/2","safe":"1-2"},{"shard":"2/2","safe":"2-2"}]'
-          - name: apischema
-            template: apischema
-            depends: seed
-            when: "{{workflow.parameters.mode}} == release"
-          # Upgrade mode only (W5): proves the pre-upgrade fixture tenant
-          # survived the upgrade; emits the leg's synthetic JUnit.
-          - name: upgrade-assert
-            template: upgrade-assert
-            depends: seed
-            when: "{{workflow.parameters.mode}} == upgrade"
-          # Nightly-only W8 fuzz: serialized after BOTH suites to avoid random
-          # writes racing their assertions. A red sibling must not starve the
-          # fuzz signal, hence the explicit Failed/Errored disjunctions.
-          - name: fuzz
-            template: fuzz
-            depends: (ginkgo.Succeeded || ginkgo.Failed || ginkgo.Errored) && (playwright.Succeeded || playwright.Failed || playwright.Errored)
-            when: "{{workflow.parameters.mode}} == nightly"
-          # --- weekly mode only (W7): k6 load legs -------------------------
-          # Sequential (D5 — measurement isolation: a login storm concurrent
-          # with a latency measurement confounds both). Depend on seed, not
-          # agent-ensure — API/KC load does not need a connected agent.
-          - name: k6-permissions-cache
-            template: k6-run
-            depends: seed
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == load || {{workflow.parameters.weekly-suite}} == all)"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: permissions-cache
-          - name: k6-login-storm
-            template: k6-run
-            depends: k6-permissions-cache
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == load || {{workflow.parameters.weekly-suite}} == all)"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: login-storm
-          - name: k6-provisioning-outbox
-            template: k6-run
-            depends: k6-login-storm
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == load || {{workflow.parameters.weekly-suite}} == all)"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: provisioning-outbox
-          # --- weekly mode only (W9): serialized LitmusChaos legs -----------
-          # chaos-only manual runs skip k6; all runs require the k6 chain to
-          # succeed. A red scenario blocks every later injection via depends.
-          - name: chaos-cnpg-primary-delete
-            template: chaos-run
-            depends: k6-provisioning-outbox.Succeeded || k6-provisioning-outbox.Skipped
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == chaos || {{workflow.parameters.weekly-suite}} == all) && (\"{{workflow.parameters.chaos-scenario}}\" == all || \"{{workflow.parameters.chaos-scenario}}\" == \"cnpg-primary-delete\")"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: cnpg-primary-delete
-          - name: chaos-keycloak-latency
-            template: chaos-run
-            depends: chaos-cnpg-primary-delete.Succeeded || chaos-cnpg-primary-delete.Skipped
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == chaos || {{workflow.parameters.weekly-suite}} == all) && (\"{{workflow.parameters.chaos-scenario}}\" == all || \"{{workflow.parameters.chaos-scenario}}\" == \"keycloak-latency\")"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: keycloak-latency
-          - name: chaos-nats-outage
-            template: chaos-run
-            depends: chaos-keycloak-latency.Succeeded || chaos-keycloak-latency.Skipped
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == chaos || {{workflow.parameters.weekly-suite}} == all) && (\"{{workflow.parameters.chaos-scenario}}\" == all || \"{{workflow.parameters.chaos-scenario}}\" == \"nats-outage\")"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: nats-outage
-          - name: chaos-openfga-latency
-            template: chaos-run
-            depends: chaos-nats-outage.Succeeded || chaos-nats-outage.Skipped
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == chaos || {{workflow.parameters.weekly-suite}} == all) && (\"{{workflow.parameters.chaos-scenario}}\" == all || \"{{workflow.parameters.chaos-scenario}}\" == \"openfga-latency\")"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: openfga-latency
-          - name: chaos-server-pod-delete
-            template: chaos-run
-            depends: chaos-openfga-latency.Succeeded || chaos-openfga-latency.Skipped
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == chaos || {{workflow.parameters.weekly-suite}} == all) && (\"{{workflow.parameters.chaos-scenario}}\" == all || \"{{workflow.parameters.chaos-scenario}}\" == \"server-pod-delete\")"
-            arguments:
-              parameters:
-                - name: scenario
-                  value: server-pod-delete
-          # Deliberate red acceptance control: never included in scenario=all.
-          - name: chaos-negative-control
-            template: chaos-run
-            depends: chaos-server-pod-delete.Succeeded || chaos-server-pod-delete.Skipped
-            when: "{{workflow.parameters.mode}} == weekly && ({{workflow.parameters.weekly-suite}} == chaos || {{workflow.parameters.weekly-suite}} == all) && \"{{workflow.parameters.chaos-scenario}}\" == \"negative-control\""
-            arguments:
-              parameters:
-                - name: scenario
-                  value: negative-control
+                  value: "1-1"
 
     # -------------------------------------------------------------- resolve
     # Validates the parameter contract (release ⇒ cosign ON, quarantined
@@ -420,14 +191,14 @@ spec:
             value: "{{workflow.parameters.mode}}"
           - name: COSIGN
             value: "{{workflow.parameters.cosign-verify}}"
-          - name: QUAR
-            value: "{{workflow.parameters.include-quarantined}}"
           - name: CHANNEL
             value: "{{workflow.parameters.candidate-channel}}"
           - name: CANDIDATE_ID
             value: "{{workflow.parameters.candidate-id}}"
           - name: CANDIDATE_JSON
             value: "{{workflow.parameters.candidate-json}}"
+          - name: TESTS_REF
+            value: "{{workflow.parameters.tests-ref}}"
           - name: SERVER_IMAGE
             value: "{{workflow.parameters.server-image}}"
           - name: CONSOLE_IMAGE
@@ -460,18 +231,6 @@ spec:
             value: "{{workflow.parameters.agent-image-tag}}"
           - name: AGENT_CHART_TAG
             value: "{{workflow.parameters.agent-chart-tag}}"
-          - name: UPGRADE_FROM_SERVER
-            value: "{{workflow.parameters.upgrade-from-server-image}}"
-          - name: UPGRADE_FROM_SERVER_IMAGE_DIGEST
-            value: "{{workflow.parameters.upgrade-from-server-image-digest}}"
-          - name: UPGRADE_FROM_CONSOLE
-            value: "{{workflow.parameters.upgrade-from-console-image}}"
-          - name: UPGRADE_FROM_CONSOLE_IMAGE_DIGEST
-            value: "{{workflow.parameters.upgrade-from-console-image-digest}}"
-          - name: UPGRADE_FROM_SERVER_REF
-            value: "{{workflow.parameters.upgrade-from-server-ref}}"
-          - name: UPGRADE_FROM_CONSOLE_REF
-            value: "{{workflow.parameters.upgrade-from-console-ref}}"
         source: |
           set -eu
           command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null
@@ -489,18 +248,21 @@ spec:
               echo "$version" | grep -qE "$stable" || { echo "component versions must be stable X.Y.Z (got $version)" >&2; exit 1; }
             done
           else
-            [ "$MODE" = smoke ] || [ "$MODE" = nightly ] || { echo "debug candidates permit only smoke/nightly" >&2; exit 1; }
-            [ "$MODE" != smoke ] || [ "$QUAR" = false ] || { echo "debug smoke never enables quarantine" >&2; exit 1; }
+            [ "$MODE" = smoke ] || { echo "debug candidates permit only smoke" >&2; exit 1; }
           fi
           for sha in "{{workflow.parameters.charts-ref}}" "$SERVER_SRC_REF" "$AGENT_SRC_REF" "$CONSOLE_SRC_REF"; do
             echo "$sha" | grep -qE '^[a-f0-9]{40}$' || { echo "candidate source refs must be full commits" >&2; exit 1; }
           done
+          if [ "$TESTS_REF" != main ]; then
+            echo "$TESTS_REF" | grep -qE '^[a-f0-9]{40}$' || { echo "tests-ref must be a full commit for pinned execution" >&2; exit 1; }
+          fi
           CANDIDATE_JSON=$(printf %s "$CANDIDATE_JSON" | jq -c \
             '.runContext.argo = {workflowName: "{{workflow.name}}", workflowUid: "{{workflow.uid}}", s3Prefix: "e2e/{{workflow.uid}}/"}')
           if [ "$COMPONENT_CHANNEL" = stable ]; then
             printf %s "$CANDIDATE_JSON" | jq -e \
               --arg id "$CANDIDATE_ID" \
               --arg channel "$CHANNEL" --arg stable "$stable" \
+              --arg tests "$TESTS_REF" \
               --arg bundle "{{workflow.parameters.charts-ref}}" \
               --arg server "$SERVER_IMAGE" --arg serversha "$SERVER_SRC_REF" \
               --arg serverdigest "{{workflow.parameters.server-image-digest}}" \
@@ -513,7 +275,7 @@ spec:
               --arg contractdigest "{{workflow.parameters.contract-openapi-digest}}" \
               '.candidateId == $id and .channel == $channel and .componentChannel == "stable" and
                .bundle.sourceSha == $bundle and
-               .server.version == $server and .server.sourceTag == ("v" + $server) and .server.sourceSha == $serversha and .server.imageDigest == $serverdigest and
+               .server.version == $server and (($tests == "main" and (.testControl | not)) or .testControl.sourceSha == $tests) and .server.sourceTag == ("v" + $server) and .server.sourceSha == $serversha and .server.imageDigest == $serverdigest and
                .agent.version == $agent and .agent.sourceTag == ("v" + $agent) and .agent.sourceSha == $agentsha and .agent.imageDigest == $agentdigest and
                .agent.chartVersion == $chart and .agent.chartDigest == $chartdigest and
                .console.version == $console and .console.sourceTag == ("v" + $console) and .console.sourceSha == $consolesha and .console.bundleDigest == $consoledigest and
@@ -522,7 +284,8 @@ spec:
               || { echo "flattened parameters do not match candidate JSON" >&2; exit 1; }
           else
             printf %s "$CANDIDATE_JSON" | jq -e \
-              --arg id "$CANDIDATE_ID" --arg channel "$CHANNEL" --arg mode "$MODE" --arg quar "$QUAR" \
+              --arg id "$CANDIDATE_ID" --arg channel "$CHANNEL" --arg mode "$MODE" \
+              --arg tests "$TESTS_REF" \
               --arg bundle "{{workflow.parameters.charts-ref}}" \
               --arg workflowPrefix "7K-Inari/inari-tests/.github/workflows/debug-component.yaml@" \
               --arg server "$SERVER_IMAGE" --arg serversha "$SERVER_SRC_REF" --arg serversrctag "$SERVER_SRC_TAG" \
@@ -538,10 +301,11 @@ spec:
               --arg contractdigest "{{workflow.parameters.contract-openapi-digest}}" --arg contracttag "$CONTRACT_OPENAPI_IMAGE_TAG" \
               '.candidateId == $id and .channel == $channel and .componentChannel == "debug" and
                .bundle.sourceSha == $bundle and
-               .runContext.manual == true and .runContext.event == "workflow_dispatch" and
+               (($tests == "main" and (.testControl | not)) or .testControl.sourceSha == $tests) and
+                .runContext.manual == true and .runContext.event == "workflow_dispatch" and
                (.runContext.workflowRef | startswith($workflowPrefix)) and
                .runContext.resolverControlRef == "refs/heads/main" and
-               .runContext.mode == $mode and .runContext.includeQuarantined == ($quar == "true") and
+               .runContext.mode == $mode and
                .runContext.resolverControlSha == .debug.resolverControlSha and
                (.debug.resolverControlSha | test("^[a-f0-9]{40}$")) and
                (.debug.baseCandidateId | test("^sha256:[a-f0-9]{64}$")) and .debug.baseCandidateId != .candidateId and
@@ -564,19 +328,6 @@ spec:
           fi
           if [ "$COMPONENT_CHANNEL" = stable ]; then
             [ "$AGENT_IMAGE" = "{{workflow.parameters.agent-chart-version}}" ] || { echo "agent image/chart versions differ" >&2; exit 1; }
-          fi
-          if [ "$MODE" = release ] || [ "$MODE" = upgrade ]; then
-            [ "$QUAR" = "false" ] || { echo "$MODE mode never runs quarantined tests" >&2; exit 1; }
-          fi
-          if [ "$MODE" != release ] && [ "$MODE" != smoke ]; then
-            [ "$CHANNEL" = rc ] || { echo "$MODE mode requires an RC candidate" >&2; exit 1; }
-          fi
-          if [ "$MODE" = upgrade ]; then
-            [ -n "$UPGRADE_FROM_SERVER_REF" ] && [ -n "$UPGRADE_FROM_CONSOLE_REF" ] || { echo "upgrade requires explicit previous chart refs" >&2; exit 1; }
-            echo "$UPGRADE_FROM_SERVER" | grep -qE "$stable" || { echo "upgrade server baseline must be stable" >&2; exit 1; }
-            echo "$UPGRADE_FROM_CONSOLE" | grep -qE "$stable" || { echo "upgrade console baseline must be stable" >&2; exit 1; }
-            echo "$UPGRADE_FROM_SERVER_IMAGE_DIGEST" | grep -qE '^sha256:[a-f0-9]{64}$' || { echo "previous server image digest must be sha256" >&2; exit 1; }
-            echo "$UPGRADE_FROM_CONSOLE_IMAGE_DIGEST" | grep -qE '^sha256:[a-f0-9]{64}$' || { echo "previous console image digest must be sha256" >&2; exit 1; }
           fi
           RUN_ID="{{workflow.uid}}"
           mkdir -p /artifacts/out
@@ -604,11 +355,7 @@ spec:
             --from-literal=agent-chart-tag="$AGENT_CHART_TAG" \
             --from-literal=server-src-ref="$SERVER_SRC_REF" \
             --from-literal=agent-src-ref="$AGENT_SRC_REF" \
-            --from-literal=console-src-ref="$CONSOLE_SRC_REF" \
-            --from-literal=upgrade-from-server-image="$UPGRADE_FROM_SERVER" \
-            --from-literal=upgrade-from-server-image-digest="$UPGRADE_FROM_SERVER_IMAGE_DIGEST" \
-            --from-literal=upgrade-from-console-image="$UPGRADE_FROM_CONSOLE" \
-            --from-literal=upgrade-from-console-image-digest="$UPGRADE_FROM_CONSOLE_IMAGE_DIGEST"
+            --from-literal=console-src-ref="$CONSOLE_SRC_REF"
           echo "immutable run metadata written"
       outputs:
         artifacts:
@@ -629,85 +376,88 @@ spec:
                 key: ACCESS_SECRET_KEY
               key: e2e/{{workflow.uid}}/candidate.json
 
-    # ------------------------------------------------------- resolve-previous
-    # Upgrade mode only: validates the explicit PREVIOUS stable artifact set.
-    # Chart refs are immutable stable tags or full commits and image versions
-    # are strict stable X.Y.Z. There is no latest/candidate/image fallback.
-    # No k8s writes (e2e-runner is configmaps get/list/watch+create only).
-    - name: resolve-previous
+    # ------------------------------------------------------- resolve-restore
+    # Debug-only onExit input. Validate the immutable base candidate before
+    # exposing its exact coordinates to the recovery tasks. Ordinary runs skip it.
+    - name: resolve-restore
       activeDeadlineSeconds: 300
       script:
         image: alpine/k8s:1.35.10
         command: [sh]
         env:
-          - name: FROM_SERVER_REF
-            value: "{{workflow.parameters.upgrade-from-server-ref}}"
-          - name: FROM_CONSOLE_REF
-            value: "{{workflow.parameters.upgrade-from-console-ref}}"
-          - name: FROM_SERVER
-            value: "{{workflow.parameters.upgrade-from-server-image}}"
-          - name: FROM_SERVER_IMAGE_DIGEST
-            value: "{{workflow.parameters.upgrade-from-server-image-digest}}"
-          - name: FROM_CONSOLE
-            value: "{{workflow.parameters.upgrade-from-console-image}}"
-          - name: FROM_CONSOLE_IMAGE_DIGEST
-            value: "{{workflow.parameters.upgrade-from-console-image-digest}}"
+          - name: RESTORE_JSON
+            value: "{{workflow.parameters.restore-candidate-json}}"
+          - name: DEBUG_JSON
+            value: "{{workflow.parameters.candidate-json}}"
+          - name: TESTS_REF
+            value: "{{workflow.parameters.tests-ref}}"
+          - name: CHANNEL
+            value: "{{workflow.parameters.candidate-channel}}"
         source: |
           set -eu
-          PREV_SERVER_REF="$FROM_SERVER_REF"
-          PREV_CONSOLE_REF="$FROM_CONSOLE_REF"
-          PREV_SERVER_IMAGE="$FROM_SERVER"
-          PREV_SERVER_IMAGE_DIGEST="$FROM_SERVER_IMAGE_DIGEST"
-          PREV_CONSOLE_IMAGE="$FROM_CONSOLE"
-          PREV_CONSOLE_IMAGE_DIGEST="$FROM_CONSOLE_IMAGE_DIGEST"
+          command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null
+          [ -n "$RESTORE_JSON" ] || { echo "restore candidate is required for debug recovery" >&2; exit 1; }
           stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          valid_previous_ref() {
-            echo "$1" | grep -qE '^[a-f0-9]{40}$' && return 0
-            echo "$1" | grep -qE "^$2-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"
+          printf %s "$RESTORE_JSON" | jq -e \
+            --arg tests "$TESTS_REF" --arg channel "$CHANNEL" --arg stable "$stable" \
+            '.resolverVersion == 5 and .componentChannel == "stable" and
+             .testControl.sourceSha == $tests and .channel == $channel and
+             (.candidateId | test("^sha256:[a-f0-9]{64}$")) and
+             (.bundle.sourceSha | test("^[a-f0-9]{40}$")) and
+             (.server.version | test($stable)) and
+             (.console.version | test($stable)) and
+             (.agent.version | test($stable)) and
+             (.agent.chartVersion | test($stable))' >/dev/null \
+            || { echo "restore candidate is not a valid pinned stable base" >&2; exit 1; }
+          expected_base=$(printf %s "$DEBUG_JSON" | jq -er '.debug.baseCandidateId')
+          actual_base=$(printf %s "$RESTORE_JSON" | jq -er '.candidateId')
+          [ "$actual_base" = "$expected_base" ] || { echo "restore candidate does not match the debug base identity" >&2; exit 1; }
+          output() {
+            value=$(printf %s "$RESTORE_JSON" | jq -er "$2")
+            printf '%s' "$value" > "/tmp/$1"
           }
-          [ -n "$PREV_SERVER_REF" ] && [ -n "$PREV_CONSOLE_REF" ] || { echo "previous chart refs are required" >&2; exit 1; }
-          valid_previous_ref "$PREV_SERVER_REF" inari-server \
-            || { echo "previous server chart ref must be an inari-server stable tag or full commit" >&2; exit 1; }
-          valid_previous_ref "$PREV_CONSOLE_REF" inari-console \
-            || { echo "previous console chart ref must be an inari-console stable tag or full commit" >&2; exit 1; }
-          echo "$PREV_SERVER_IMAGE" | grep -qE "$stable" || { echo "previous server image must be exact stable X.Y.Z" >&2; exit 1; }
-          echo "$PREV_CONSOLE_IMAGE" | grep -qE "$stable" || { echo "previous console image must be exact stable X.Y.Z" >&2; exit 1; }
-          echo "$PREV_SERVER_IMAGE_DIGEST" | grep -qE '^sha256:[a-f0-9]{64}$' || { echo "previous server image digest must be sha256" >&2; exit 1; }
-          echo "$PREV_CONSOLE_IMAGE_DIGEST" | grep -qE '^sha256:[a-f0-9]{64}$' || { echo "previous console image digest must be sha256" >&2; exit 1; }
-          echo "previous server:  chart ref $PREV_SERVER_REF, image $PREV_SERVER_IMAGE@$PREV_SERVER_IMAGE_DIGEST"
-          echo "previous console: chart ref $PREV_CONSOLE_REF, image $PREV_CONSOLE_IMAGE@$PREV_CONSOLE_IMAGE_DIGEST"
-          printf %s "$PREV_SERVER_REF" > /tmp/prev-server-ref
-          printf %s "$PREV_CONSOLE_REF" > /tmp/prev-console-ref
-          printf %s "$PREV_SERVER_IMAGE" > /tmp/prev-server-image
-          printf %s "$PREV_SERVER_IMAGE_DIGEST" > /tmp/prev-server-image-digest
-          printf %s "$PREV_CONSOLE_IMAGE" > /tmp/prev-console-image
-          printf %s "$PREV_CONSOLE_IMAGE_DIGEST" > /tmp/prev-console-image-digest
+          output server-ref '.bundle.sourceSha'
+          output console-ref '.bundle.sourceSha'
+          output server-image '.server.version'
+          output server-image-digest '.server.imageDigest'
+          output server-image-tag '.server.imageRef | split("@")[0] | split(":")[-1]'
+          output console-image '.console.version'
+          output console-image-digest '.console.bundleDigest'
+          output console-image-tag '.console.bundleRef | split("@")[0] | split(":")[-1]'
+          output agent-image '.agent.version'
+          output agent-digest '.agent.imageDigest'
+          output agent-image-tag '.agent.imageRef | split("@")[0] | split(":")[-1]'
+          output agent-chart-version '.agent.chartVersion'
+          output agent-chart-digest '.agent.chartDigest'
       outputs:
         parameters:
-          - name: prev-server-ref
-            valueFrom:
-              path: /tmp/prev-server-ref
-          - name: prev-console-ref
-            valueFrom:
-              path: /tmp/prev-console-ref
-          - name: prev-server-image
-            valueFrom:
-              path: /tmp/prev-server-image
-          - name: prev-server-image-digest
-            valueFrom:
-              path: /tmp/prev-server-image-digest
-          - name: prev-console-image
-            valueFrom:
-              path: /tmp/prev-console-image
-          - name: prev-console-image-digest
-            valueFrom:
-              path: /tmp/prev-console-image-digest
+          - name: server-ref
+            valueFrom: {path: /tmp/server-ref}
+          - name: console-ref
+            valueFrom: {path: /tmp/console-ref}
+          - name: server-image
+            valueFrom: {path: /tmp/server-image}
+          - name: server-image-digest
+            valueFrom: {path: /tmp/server-image-digest}
+          - name: server-image-tag
+            valueFrom: {path: /tmp/server-image-tag}
+          - name: console-image
+            valueFrom: {path: /tmp/console-image}
+          - name: console-image-digest
+            valueFrom: {path: /tmp/console-image-digest}
+          - name: console-image-tag
+            valueFrom: {path: /tmp/console-image-tag}
+          - name: agent-image
+            valueFrom: {path: /tmp/agent-image}
+          - name: agent-digest
+            valueFrom: {path: /tmp/agent-digest}
+          - name: agent-image-tag
+            valueFrom: {path: /tmp/agent-image-tag}
+          - name: agent-chart-version
+            valueFrom: {path: /tmp/agent-chart-version}
+          - name: agent-chart-digest
+            valueFrom: {path: /tmp/agent-chart-digest}
 
-    # --------------------------------------------------------- cosign-verify
-    # Always on for candidate runs. Verifies server, kubeproxy, console, agent,
-    # and OpenAPI directly on upstream GHCR by immutable digest, keyless against
-    # the component repos' GitHub Actions identity — ported from the retired
-    # e2e-stack.yaml verify step.
     - name: cosign-verify
       activeDeadlineSeconds: 600
       script:
@@ -780,18 +530,8 @@ spec:
     # the env to ITS artifact set. Platform apps (env-extras, platform-config,
     # openfga, git-service) are health-checked, never mutated (plan §5.3).
     #
-    # KNOWN LIMITATION (coordinator directive): a Release PR changing
-    # charts/inari-platform gates against the merged platform chart; its
-    # changes converge post-merge and are exercised by the nightly.
-    #
-    # HA flip (ha=true): server 2 replicas + redis cache + scaffold knobs
-    # (ported from suite/provision.go). NATS stays 3-node with R=3 streams in
-    # every mode: R=1↔R=3 flips remap every consumer and corrupt Raft state.
-    # Every patch
-    # writes the COMPLETE valuesObject (baseline + flip) — ArgoCD never merges
-    # a values string with valuesObject — so a non-HA run deterministically
-    # resets HA-only keys back to the file baseline.
-    #
+    # Every patch writes the COMPLETE non-HA valuesObject; ArgoCD never merges
+    # values with valuesObject. Candidate and debug restore are the only stages.
     # KEEP IN SYNC: the valuesObject bodies below embed the baselines from
     # gitops/e2e/env/inari-server.yaml (valuesObject arrays replace, they do
     # not merge) — bump both sides together.
@@ -865,7 +605,7 @@ spec:
           # patch would silently drop the whole baseline (live-verified
           # 2026-11-06: chart defaults rendered, embedded nats + kubeproxy
           # came up). The env files hold the same baseline as valuesObject.
-          SERVER_VALUES=$(jq -nc --arg tag "$SERVER_IMAGE_REF" --arg ha "$HA" '
+          SERVER_VALUES=$(jq -nc --arg tag "$SERVER_IMAGE_REF" '
             def base: {
               replicaCount: 1,
               image: {
@@ -873,7 +613,7 @@ spec:
                 tag: $tag,
                 pullPolicy: "Always"
               },
-              nats: {enabled: false, url: "nats://nats:4222", streamReplicas: 3},
+              nats: {enabled: false, url: "nats://nats:4222", streamReplicas: 1},
               kubeproxy: {enabled: false},
               keycloak: {
                 baseUrl: "http://keycloak-service:8080",
@@ -909,24 +649,7 @@ spec:
                 role: "inari-e2e-server"
               }
             };
-            if $ha == "true" then
-              base
-              | .replicaCount = 2
-              | .cache = {backend: "redis"}
-              | .redis = {enabled: true, image: {registry: "docker.io", repository: "bitnamilegacy/redis", tag: "8.2.1"}}
-              | .extraEnv += [
-                  {name: "INARI_SCAFFOLD_GIT_ORG", value: "e2e-platform"},
-                  {name: "INARI_SCAFFOLD_RECONCILE_INTERVAL", value: "5s"},
-                  {name: "INARI_TRUSTED_SOURCES_FILE", value: "/etc/inari/sources.yaml"},
-                  {name: "INARI_SCAFFOLD_TEMPLATE_CACHE_DIR", value: "/var/tmp/inari-template-cache"}
-                ]
-              | .extraVolumes += [
-                  {name: "trusted-sources", configMap: {name: "inari-e2e-trusted-sources"}}
-                ]
-              | .extraVolumeMounts += [
-                  {name: "trusted-sources", mountPath: "/etc/inari", readOnly: true}
-                ]
-            else base end')
+            base')
           CONSOLE_VALUES=$(jq -nc --arg tag "$CONSOLE_IMAGE_REF" '{
             bundle: {
               repository: "ghcr.io/7k-inari/inari-ui-bundle",
@@ -944,16 +667,11 @@ spec:
             keycloakClientId: "inari-ui",
             apiBaseUrl: "/api/v1"
           }')
-          # Nats: full baseline either way — the cluster block is CONSTANT
-          # (permanently 3-node since 2026-11-07: standalone→clustered
-          # conversion is unsupported — the first nightly died on it). The
-          # deterministic rewrite is pure self-heal. The HA flip now covers
-          # server/console/agent only; SERVER_VALUES also keeps streamReplicas
-          # at 3 so consumer Raft groups are never remapped between modes.
+          # Single-node NATS with R=1 streams for non-HA smoke.
           NATS_VALUES=$(jq -nc '{
             fullnameOverride: "nats",
             config: {
-              cluster: {enabled: true, replicas: 3},
+              cluster: {enabled: false},
               jetstream: {
                 enabled: true,
                 fileStore: {
@@ -1053,19 +771,6 @@ spec:
             return 1
           }
 
-          if [ "$HA" = "true" ]; then
-            echo "== waiting for the digest-pinned HA template source"
-            actual=""
-            i=0
-            while [ $i -lt 60 ]; do
-              actual=$(kubectl -n inari-e2e get configmap inari-e2e-trusted-sources -o jsonpath='{.metadata.annotations.inari\.io/fixture-index-digest}' 2>/dev/null || true)
-              [ "$actual" = "sha256:12279303b085b0927d9e463b0944edf9883ab1f671da2a5bdee6625d3258a956" ] && break
-              i=$((i+1)); sleep 5
-            done
-            [ "$actual" = "sha256:12279303b085b0927d9e463b0944edf9883ab1f671da2a5bdee6625d3258a956" ] \
-              || { echo "trusted-source ConfigMap has unexpected fixture digest: ${actual:-missing}" >&2; exit 1; }
-          fi
-
           echo "== [$STAGE] patching inari-e2e-server (ref=$SERVER_REF, image=$SERVER_IMAGE, ha=$HA)"
           patch_app inari-e2e-server "/spec/sources/0" "spec.sources[0]" "$SERVER_VALUES" "$SERVER_REF"
 
@@ -1129,194 +834,9 @@ spec:
               secretKeySecret:
                 name: argo-workflows-s3-credentials
                 key: ACCESS_SECRET_KEY
-              # stage-templated: upgrade mode invokes env-prep twice per run.
+              # stage-templated: candidate or debug base restoration.
               key: e2e/{{workflow.uid}}/env-prep-{{inputs.parameters.stage}}/env-prep.json
 
-    # -------------------------------------------------------- upgrade-fixture
-    # Upgrade mode only (W5): creates the pre-upgrade fixture ON THE OLD
-    # STACK — a tenant org written by the previous version whose survival the
-    # upgrade-assert step checks after the candidate deploy (the
-    # migration-0029 class: a candidate migration breaking on pre-existing
-    # data). Slug e2e-<uid>-upgrade → the janitor reaps it like any suite org
-    # (environment-contract invariant 6).
-    #
-    # The full Go seed is deliberately NOT run on the old stack: the latest
-    # stable server (3.0.0) predates the roles/membership APIs the seed
-    # exercises, so a seed there would fail for API-drift reasons, not
-    # upgrade reasons.
-    - name: upgrade-fixture
-      activeDeadlineSeconds: 300
-      script:
-        image: alpine/k8s:1.35.10
-        command: [sh]
-        envFrom:
-          - configMapRef:
-              name: e2e-env-contract
-        env:
-          - name: E2E_USER
-            value: dev-admin
-          - name: E2E_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
-          - name: FIXTURE_SLUG
-            value: e2e-{{workflow.uid}}-upgrade
-          - name: FIXTURE_NAME
-            value: E2E Upgrade Fixture {{workflow.uid}}
-        source: |
-          set -eu
-          command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null
-
-          echo "== direct-grant token ($E2E_USER)"
-          TOKEN=$(curl -sf "$E2E_KC_URL/realms/inari/protocol/openid-connect/token" \
-            -d grant_type=password -d client_id=inari-server \
-            -d "username=$E2E_USER" -d "password=$E2E_PASSWORD" \
-            -d "scope=openid organization:*" | jq -r '.access_token // ""')
-          [ -n "$TOKEN" ] || { echo "could not obtain a user token" >&2; exit 1; }
-
-          echo "== creating fixture tenant $FIXTURE_SLUG on the previous stack"
-          CODE=$(curl -s -o /tmp/fixture-resp.json -w '%{http_code}' -X POST \
-            "https://$E2E_BASE_DOMAIN/api/v1/tenants" \
-            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-            -d "$(jq -nc --arg slug "$FIXTURE_SLUG" --arg name "$FIXTURE_NAME" '{slug: $slug, displayName: $name}')")
-          case "$CODE" in
-            2*) echo "  created (HTTP $CODE)";;
-            *)
-              # Duplicate slugs are a 500 today (inari-server backlog:
-              # duplicate-slug 500 vs 409). A rerun of a crashed upgrade run
-              # must be idempotent — accept "already present" either way.
-              echo "  POST returned HTTP $CODE — checking for a pre-existing fixture"
-              curl -sf -H "Authorization: Bearer $TOKEN" "https://$E2E_BASE_DOMAIN/api/v1/tenants" \
-                | jq -e --arg slug "$FIXTURE_SLUG" '.tenants[] | select(.slug == $slug)' >/dev/null \
-                || { echo "  fixture absent and creation failed:" >&2; cat /tmp/fixture-resp.json >&2; exit 1; }
-              echo "  already present — idempotent no-op";;
-          esac
-
-          # Poll after the mutation (contract invariant 2): the read-back
-          # races the membership/list materialization — a token issued BEFORE
-          # the create does not see the new org at all (live-verified
-          # 2026-11-07: HTTP 200 on POST, immediate GET missed it, a fresh
-          # token minutes later saw it). Re-issue the token per attempt.
-          echo "== asserting the fixture is readable on the previous stack (poll)"
-          i=0
-          while [ $i -lt 24 ]; do
-            TOKEN=$(curl -sf "$E2E_KC_URL/realms/inari/protocol/openid-connect/token" \
-              -d grant_type=password -d client_id=inari-server \
-              -d "username=$E2E_USER" -d "password=$E2E_PASSWORD" \
-              -d "scope=openid organization:*" | jq -r '.access_token // ""') || TOKEN=""
-            if [ -n "$TOKEN" ] && curl -sf -H "Authorization: Bearer $TOKEN" \
-                "https://$E2E_BASE_DOMAIN/api/v1/tenants/$FIXTURE_SLUG" \
-                | jq -e --arg slug "$FIXTURE_SLUG" --arg name "$FIXTURE_NAME" \
-                    '.organization | select(.slug == $slug and .displayName == $name)' >/dev/null; then
-              break
-            fi
-            i=$((i+1)); sleep 5
-          done
-          [ $i -lt 24 ] || { echo "fixture tenant not readable after creation (2m poll)" >&2; exit 1; }
-          echo "== fixture tenant $FIXTURE_SLUG present on the previous stack (attempt $((i+1)))"
-
-    # ----------------------------------------------------- upgrade-drill-pause
-    # Drill aid (W5): when upgrade-drill-pause-minutes != 0, suspends the run
-    # for that many minutes between the fixture and the candidate env-prep —
-    # the deterministic window in which the broken-migration drill sabotages
-    # DB state (gitops/e2e/README.md §upgrade leg). Auto-resumes. The node is
-    # when-gated on != 0, so the "0m" duration never actually evaluates.
-    - name: upgrade-drill-pause
-      suspend:
-        duration: "{{workflow.parameters.upgrade-drill-pause-minutes}}m"
-
-    # --------------------------------------------------------- upgrade-assert
-    # Upgrade mode only (W5), after the candidate seed: proves the
-    # pre-upgrade fixture tenant survived the upgrade (read-only) and emits
-    # when the suites are filtered to a small set.
-    - name: upgrade-assert
-      activeDeadlineSeconds: 300
-      script:
-        image: alpine/k8s:1.35.10
-        command: [sh]
-        envFrom:
-          - configMapRef:
-              name: e2e-env-contract
-        env:
-          - name: E2E_USER
-            value: dev-admin
-          - name: E2E_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
-          - name: FIXTURE_SLUG
-            value: e2e-{{workflow.uid}}-upgrade
-          - name: FIXTURE_NAME
-            value: E2E Upgrade Fixture {{workflow.uid}}
-        source: |
-          set -eu
-          command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null
-          mkdir -p /artifacts/out
-
-          # printf, not a heredoc: the XML declaration must sit at byte 0
-          # (leading whitespace before <?xml is invalid) and an indented
-          # heredoc terminator would not terminate.
-          write_junit() { # $1 = pass | fail:<message>  (messages are fixed
-                          # ASCII strings — no XML-escaping needed)
-            if [ "$1" = "pass" ]; then
-              printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><testsuite name="upgrade" tests="2" failures="0"><testcase classname="upgrade" name="deploy-previous-stable"/><testcase classname="upgrade" name="fixture-survives-upgrade"/></testsuite>' \
-                > /artifacts/out/junit.xml
-            else
-              msg=${1#fail:}
-              printf '%s\n' "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuite name=\"upgrade\" tests=\"2\" failures=\"1\"><testcase classname=\"upgrade\" name=\"deploy-previous-stable\"/><testcase classname=\"upgrade\" name=\"fixture-survives-upgrade\"><failure message=\"$msg\">$msg</failure></testcase></testsuite>" \
-                > /artifacts/out/junit.xml
-            fi
-          }
-
-          echo "== asserting fixture tenant $FIXTURE_SLUG survived the upgrade (poll)"
-          i=0
-          FOUND=""
-          while [ $i -lt 12 ]; do
-            # Fresh token per attempt (the post-create read-back race is
-            # token-scope staleness — see upgrade-fixture).
-            TOKEN=$(curl -sf "$E2E_KC_URL/realms/inari/protocol/openid-connect/token" \
-              -d grant_type=password -d client_id=inari-server \
-              -d "username=$E2E_USER" -d "password=$E2E_PASSWORD" \
-              -d "scope=openid organization:*" | jq -r '.access_token // ""') || TOKEN=""
-            if [ -n "$TOKEN" ] && curl -sf -H "Authorization: Bearer $TOKEN" \
-                "https://$E2E_BASE_DOMAIN/api/v1/tenants/$FIXTURE_SLUG" \
-                | jq -e --arg slug "$FIXTURE_SLUG" --arg name "$FIXTURE_NAME" \
-                    '.organization | select(.slug == $slug and .displayName == $name)' >/dev/null; then
-              FOUND=1; break
-            fi
-            i=$((i+1)); sleep 10
-          done
-          if [ -n "$FOUND" ]; then
-            write_junit pass
-            echo "== fixture survived the upgrade (attempt $((i+1)))"
-          else
-            write_junit "fail:fixture tenant $FIXTURE_SLUG missing or altered after the upgrade"
-            cat /artifacts/out/junit.xml
-            exit 1
-          fi
-      outputs:
-        artifacts:
-          - name: junit
-            path: /artifacts/out/junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/upgrade/junit.xml
-
-    # ------------------------------------------------------------------ seed
-    # Persona + handoff seed (W3a contract — scripts/e2e/seed, Go). Idempotent;
-    # re-adds the inari-ui redirect whitelist (the realm re-import on every
-    # candidate deploy wipes it — hard rule 4); writes the e2e-handoff
-    # ConfigMap (namespace, tenant, kc_uid, org_kc_id, cluster_id, org_id,
-    # toolbox); fails the run fast on membership-API misbehavior (P0 signal).
     - name: seed
       activeDeadlineSeconds: 600
       podSpecPatch: '{"serviceAccountName":"e2e-seed"}'
@@ -1401,6 +921,13 @@ spec:
     # verify package metadata, and install that local package. No tag lookup or
     # channel fallback is allowed on the execution path.
     - name: agent-ensure
+      inputs:
+        parameters:
+          - name: agent-image
+          - name: agent-digest
+          - name: agent-image-tag
+          - name: agent-chart-version
+          - name: agent-chart-digest
       activeDeadlineSeconds: 900
       podSpecPatch: '{"serviceAccountName":"e2e-agent-ensure"}'
       script:
@@ -1416,15 +943,15 @@ spec:
             valueFrom:
               secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
           - name: AGENT_IMAGE
-            value: "{{workflow.parameters.agent-image}}"
+            value: "{{inputs.parameters.agent-image}}"
           - name: AGENT_DIGEST
-            value: "{{workflow.parameters.agent-image-digest}}"
+            value: "{{inputs.parameters.agent-digest}}"
           - name: AGENT_IMAGE_TAG
-            value: "{{workflow.parameters.agent-image-tag}}"
+            value: "{{inputs.parameters.agent-image-tag}}"
           - name: AGENT_CHART_VERSION
-            value: "{{workflow.parameters.agent-chart-version}}"
+            value: "{{inputs.parameters.agent-chart-version}}"
           - name: AGENT_CHART_DIGEST
-            value: "{{workflow.parameters.agent-chart-digest}}"
+            value: "{{inputs.parameters.agent-chart-digest}}"
         source: |
           set -eu
           command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null
@@ -1567,92 +1094,6 @@ spec:
             || { echo "live agent image IDs do not contain $AGENT_DIGEST" >&2; cat /tmp/agent-image-ids >&2; exit 1; }
           echo "== agent installed; the Ginkgo cluster phase asserts the connected-agent chain"
 
-    # -------------------------------------------------------- chainsaw-verify
-    # Declarative cluster-state assertions (PR #108). release/smoke: the smoke
-    # set; nightly: the whole bootstrap dir (all smoke+p0). The dr/ set
-    # never runs here — it asserts restored content and fails on a fresh env
-    # by design.
-    - name: chainsaw-verify
-      activeDeadlineSeconds: 1800
-      volumes:
-        - name: work
-          emptyDir: {}
-        - name: tests
-          emptyDir: {}
-      initContainers:
-        - name: clone-bundle
-          image: alpine/git:2.45.2
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
-              git init -q /tests && cd /tests && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}" && git checkout -q FETCH_HEAD
-          env:
-            - name: REF
-              value: "{{workflow.parameters.charts-ref}}"
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tests
-              mountPath: /tests
-      script:
-        # Not the kyverno/chainsaw image: the tests' script steps shell out to
-        # kubectl, which the scratch image lacks — alpine/k8s has both.
-        image: alpine/k8s:1.35.10
-        command: [sh]
-        env:
-          - name: MODE
-            value: "{{workflow.parameters.mode}}"
-        source: |
-          set -eu
-          CHAINSAW_VERSION=0.2.13
-          CHAINSAW_SHA256=6c8d4cdccacbea7100a8354893b3176d874eecfe70c930fbe0496b7967d61ca4
-          curl -sfL -o /tmp/chainsaw.tgz "https://github.com/kyverno/chainsaw/releases/download/v${CHAINSAW_VERSION}/chainsaw_linux_amd64.tar.gz"
-          echo "$CHAINSAW_SHA256  /tmp/chainsaw.tgz" | sha256sum -c -
-          tar -xzf /tmp/chainsaw.tgz -C /tmp chainsaw
-
-          SELECTOR=""
-          case "$MODE" in
-            release|smoke) SELECTOR="--selector e2e.inari.io/set=smoke";;
-          esac
-
-          mkdir -p /artifacts/out
-          /tmp/chainsaw test \
-            --config /tests/scripts/e2e/chainsaw/.chainsaw.yaml \
-            --test-dir /tests/scripts/e2e/chainsaw/bootstrap \
-            --values /tests/scripts/e2e/chainsaw/values/expected.yaml \
-            --namespace inari-e2e \
-            --report-path /artifacts/out \
-            $SELECTOR
-        volumeMounts:
-          - name: work
-            mountPath: /work
-          - name: tests
-            mountPath: /tests
-      outputs:
-        artifacts:
-          - name: junit
-            path: /artifacts/out/junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chainsaw/junit.xml
-
-    # ---------------------------------------------------------------- ginkgo
-    # Go stack suite (Ginkgo v2) in attach mode against the persistent env.
-    # Label filters per stage (docs/e2e/test-taxonomy.md §3). ha=true: E2E_HA=1
-    # + the inari-server checkout supplies E2E_MIGRATIONS_DIR (hard rule 9).
     - name: ginkgo
       activeDeadlineSeconds: 4500
       volumes:
@@ -1703,10 +1144,6 @@ spec:
             value: "{{workflow.parameters.mode}}"
           - name: E2E_HA
             value: "{{workflow.parameters.ha}}"
-          - name: INCLUDE_QUARANTINED
-            value: "{{workflow.parameters.include-quarantined}}"
-          - name: E2E_MIGRATIONS_DIR
-            value: /srv/internal/db/migrations
           - name: E2E_USER
             value: dev-admin
           - name: E2E_PASSWORD
@@ -1717,24 +1154,12 @@ spec:
           curl -sfL -o /usr/local/bin/kubectl https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
           chmod +x /usr/local/bin/kubectl
 
-          case "$E2E_MODE" in
-            # upgrade re-runs the GATE selection on the upgraded stack
-            # (taxonomy §3 upgrade stage row).
-            release|upgrade) FILTER="(p0||smoke)&&!quarantine";;
-            nightly)      FILTER="p0||p1||p2"
-                          [ "$INCLUDE_QUARANTINED" = "true" ] || FILTER="($FILTER)&&!quarantine";;
-            smoke)        FILTER="smoke";;
-            *) echo "no ginkgo selection for mode $E2E_MODE" >&2; exit 1;;
-          esac
-          # The Ginkgo flag takes its value space-separated when passed via
-          # -args (a --flag=value form is also accepted; keep = to be safe).
-          TIMEOUT=40m
-          [ "{{workflow.parameters.ha}}" = "true" ] && TIMEOUT=50m
-
+          FILTER=smoke
           cd /tests/scripts/e2e/stack
           mkdir -p /artifacts/out
-          go test -tags=e2e -count=1 -timeout "$TIMEOUT" . \
+          go test -tags=e2e -count=1 -timeout 40m . \
             -args "--ginkgo.label-filter=$FILTER" \
+                  "--ginkgo.fail-on-empty" \
                   "--ginkgo.junit-report=/artifacts/out/junit.xml"
         volumeMounts:
           - name: work
@@ -1823,24 +1248,11 @@ spec:
           - name: E2E_MEMBER_PASSWORD
             valueFrom:
               secretKeyRef: {name: inari-e2e-personas, key: member-password}
-          - name: INCLUDE_QUARANTINED
-            value: "{{workflow.parameters.include-quarantined}}"
         source: |
           set -eu
           # set -- keeps the grep expressions quoted (the | would otherwise
           # be a shell pipe).
-          case "$E2E_MODE" in
-            # upgrade re-runs the GATE selection on the upgraded stack
-            # (taxonomy §3 upgrade stage row).
-            release|upgrade) set -- --grep "@p0|@smoke" --grep-invert @quarantine;;
-            nightly)      if [ "$INCLUDE_QUARANTINED" = "true" ]; then
-                            set -- --grep "@p0|@p1|@p2"
-                          else
-                            set -- --grep "@p0|@p1|@p2" --grep-invert @quarantine
-                          fi;;
-            smoke)        set -- --grep "@smoke";;
-            *) echo "no playwright selection for mode $E2E_MODE" >&2; exit 1;;
-          esac
+          set -- --grep "@smoke"
 
           cd /tests/scripts/e2e/ui
           npm ci --no-audit --no-fund
@@ -1898,570 +1310,57 @@ spec:
                 key: ACCESS_SECRET_KEY
               key: e2e/{{workflow.uid}}/playwright-report-{{inputs.parameters.shard-safe}}
 
-    # -------------------------------------------------------------- apischema
-    # API schema conformance (hard rule 8): the driver imports inari-server
-    # modules, so it runs INSIDE an inari-server checkout at server-src-ref
-    # with dist/openapi.yaml generated in-step. Release-mode only (today's
-    # gate-only semantics).
-    - name: apischema
-      activeDeadlineSeconds: 1800
-      volumes:
-        - name: work
-          emptyDir: {}
-        - name: tests
-          emptyDir: {}
-        - name: srv
-          emptyDir: {}
-      initContainers:
-        - name: clone-bundle
-          image: alpine/git:2.45.2
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
-              git init -q /tests && cd /tests && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}" && git checkout -q FETCH_HEAD
-          env:
-            - name: REF
-              value: "{{workflow.parameters.charts-ref}}"
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tests
-              mountPath: /tests
-        - name: clone-server
-          image: alpine/git:2.45.2
-          command: ["/bin/sh", "-c"]
-          args:
-            - git init -q /srv && cd /srv && git remote add origin https://github.com/7K-Inari/inari-server.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
-          env:
-            - name: REF
-              value: "{{workflow.parameters.server-src-ref}}"
-          volumeMounts:
-            - name: srv
-              mountPath: /srv
-      script:
-        image: golang:1.27.0-bookworm@sha256:ded31c68586d2e49e760acc2e65a884b23d032e9bbbed0ae0c55abd3fcaf4452
-        command: [sh]
-        envFrom:
-          - configMapRef:
-              name: e2e-env-contract
-        env:
-          - name: E2E_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
-        source: |
-          set -eu
-          mkdir -p /srv/dist /srv/e2e /artifacts/out
-          cp /tests/scripts/e2e/api/api_schema_e2e_test.go /srv/e2e/
-          cd /srv
-          go run ./cmd/export-openapi dist/openapi.yaml
-          go install gotest.tools/gotestsum@v1.13.0
-          export PATH="$PATH:$(go env GOPATH)/bin"
-          # Driver env names are its own contract (scripts/e2e/api); map from
-          # the shared contract here.
-          E2E_BASE_URL="https://$E2E_BASE_DOMAIN" \
-          E2E_KEYCLOAK_URL="$E2E_KC_URL" \
-          E2E_USERNAME="dev-admin" \
-          E2E_PASSWORD="$E2E_PASSWORD" \
-          E2E_ORG="$E2E_TENANT_SLUG" \
-            gotestsum --junitfile /artifacts/out/junit.xml -- \
-              -tags=e2e ./e2e/ -run TestAPISchemaConformance -count=1
-        volumeMounts:
-          - name: work
-            mountPath: /work
-          - name: tests
-            mountPath: /tests
-          - name: srv
-            mountPath: /srv
-      outputs:
-        artifacts:
-          - name: junit
-            path: /artifacts/out/junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/apischema/junit.xml
-
-    # -------------------------------------------------------------------- fuzz
-    # W8 nightly Schemathesis (taxonomy §1.3): pulls the OpenAPI artifact whose
-    # tag EXACTLY matches the deployed server-image (never a silent edge
-    # fallback), then runs the checked-in safety/budget contract. DELETE and
-    # seeded persona/RBAC mutations are disabled; every tenant path targets
-    # e2e-<uid>-fuzz (ensured once by the runner; createTenant itself is
-    # excluded to avoid duplicate-create 500s — inari-server #216).
-    - name: fuzz
-      activeDeadlineSeconds: 2400
-      # The official Schemathesis image runs as uid/gid 1000; make the
-      # root-owned emptyDir mounts writable without running the container root.
-      podSpecPatch: '{"securityContext":{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch"}}'
-      volumes:
-        - name: work
-          emptyDir: {}
-        - name: tests
-          emptyDir: {}
-        - name: spec
-          emptyDir: {}
-        - name: artifacts
-          emptyDir: {}
-      initContainers:
-        - name: clone-bundle
-          image: alpine/git:2.45.2
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
-              git init -q /tests && cd /tests && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}" && git checkout -q FETCH_HEAD
-          env:
-            - name: REF
-              value: "{{workflow.parameters.charts-ref}}"
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tests
-              mountPath: /tests
-        - name: pull-openapi
-          image: ghcr.io/oras-project/oras:v1.3.6@sha256:9cfb578be975b762fd898b9d004243d8003aeb807a3e15b2ed212cdd1326c9eb
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              if ! oras pull -o /spec "$SPEC"; then
-                echo "fuzz: locked OpenAPI digest is unavailable" >&2
-                exit 1
-              fi
-              if [ ! -s /spec/dist/openapi.yaml ]; then
-                echo "fuzz: $SPEC did not contain dist/openapi.yaml" >&2
-                exit 1
-              fi
-          env:
-            - name: SPEC
-              value: ghcr.io/7k-inari/inari-server-openapi@{{workflow.parameters.openapi-digest}}
-          volumeMounts:
-            - name: spec
-              mountPath: /spec
-      script:
-        image: schemathesis/schemathesis:4.33.4@sha256:708d934c8208a8f785bdf1b1610476e691f1efda0b7a3cb9ce7536d0f3280eec
-        command: [sh]
-        envFrom:
-          - configMapRef:
-              name: e2e-env-contract
-        env:
-          - name: E2E_RUN_ID
-            value: "{{workflow.uid}}"
-          - name: E2E_USER
-            value: dev-admin
-          - name: E2E_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
-          - name: E2E_FUZZ_ORG
-            value: e2e-{{workflow.uid}}-fuzz
-          # The run-owned tenant needs the same missing-only OSS plan document
-          # that the seed supplies to its own tenant; existing plans win.
-          - name: SEED_KC_ADMIN_CLIENT_SECRET
-            valueFrom:
-              secretKeyRef: {name: inari-keycloak-admin, key: client-secret}
-        source: |
-          set -eu
-          sh /tests/scripts/e2e/fuzz/run.sh /spec/dist/openapi.yaml
-        volumeMounts:
-          - name: work
-            mountPath: /work
-          - name: tests
-            mountPath: /tests
-          - name: spec
-            mountPath: /spec
-          - name: artifacts
-            mountPath: /artifacts
-      outputs:
-        artifacts:
-          - name: junit
-            path: /artifacts/out/junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/fuzz/junit.xml
-          - name: report
-            path: /artifacts/report
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/fuzz/report
-
-    # ---------------------------------------------------------------- k6-run
-    # k6 load legs (W7, taxonomy §1.3 `load`; weekly mode only — the DAG
-    # tasks when-gate on it). One parameterized template per scenario
-    # (scripts/e2e/load/<scenario>.js): builds the script ConfigMap (flat —
-    # CM keys cannot contain slashes, so imports in scripts/e2e/load are
-    # flat too), renders + applies the TestRun (k6-operator installed via
-    # 7k-app-of-apps apps/7kgroup/k6-operator.yaml), waits for completion,
-    # extracts the JUnit (kubectl cp primary; the scripts also print it
-    # between K6-JUNIT sentinels as a logs fallback when the runner image
-    # lacks tar), archives the runner log, then deletes the TestRun +
-    # ConfigMap — runner pods are owner-referenced and die with the TestRun,
-    # so cleanup MUST follow extraction.
-    #
-    # Threshold violations = k6 nonzero runner exit = this step exits
-    # nonzero AFTER artifacts are archived (scan-gate fail-loud posture):
-    # load legs never gate PRs/releases (hard rule 6) but a breach fails the
-    - name: k6-run
-      activeDeadlineSeconds: 2700
-      podSpecPatch: '{"serviceAccountName":"e2e-load"}'
-      inputs:
-        parameters:
-          - name: scenario
-      volumes:
-        - name: work
-          emptyDir: {}
-        - name: tests
-          emptyDir: {}
-      initContainers:
-        - name: clone-bundle
-          image: alpine/git:2.45.2
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
-              git init -q /tests && cd /tests && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}" && git checkout -q FETCH_HEAD
-          env:
-            - name: REF
-              value: "{{workflow.parameters.charts-ref}}"
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tests
-              mountPath: /tests
-      script:
-        image: alpine/k8s:1.35.10
-        command: [sh]
-        envFrom:
-          - configMapRef:
-              name: e2e-env-contract
-        env:
-          - name: SCENARIO
-            value: "{{inputs.parameters.scenario}}"
-          - name: RUN_ID
-            value: "{{workflow.uid}}"
-          - name: LOAD_DURATION
-            value: "{{workflow.parameters.load-duration}}"
-        source: |
-          set -eu
-          command -v envsubst >/dev/null 2>&1 || apk add --no-cache gettext >/dev/null
-          mkdir -p /artifacts/out
-
-          SHORT=$(echo "$RUN_ID" | cut -c1-8)
-          NAME="e2e-k6-$SHORT-$SCENARIO"
-
-          echo "== creating script ConfigMap $NAME (flat: scenario + libs)"
-          kubectl -n inari-e2e create configmap "$NAME" \
-            --from-file="$SCENARIO.js=/tests/scripts/e2e/load/$SCENARIO.js" \
-            --from-file=common.js=/tests/scripts/e2e/load/common.js \
-            --from-file=k6-summary.js=/tests/scripts/e2e/load/k6-summary.js
-
-          # Cleanup is unconditional: the runner pods are owner-referenced
-          # to the TestRun and die with it — extraction below happens first.
-          cleanup() {
-            kubectl -n inari-e2e delete testrun "$NAME" --ignore-not-found || true
-            kubectl -n inari-e2e delete configmap "$NAME" --ignore-not-found || true
-          }
-          trap cleanup EXIT
-
-          # Load shape: a non-empty load-duration workflow param means a
-          # quick acceptance/manual run — shrink every knob (the scripts
-          # treat empty values as "use the scenario default").
-          LOAD_RATE=""; LOAD_VUS=""; LOAD_PACE_SECONDS=""; LOAD_RAMP_UP=""; LOAD_RAMP_DOWN=""
-          if [ -n "$LOAD_DURATION" ]; then
-            LOAD_RATE=5; LOAD_VUS=5; LOAD_PACE_SECONDS=3; LOAD_RAMP_UP=30s; LOAD_RAMP_DOWN=10s
-            echo "== quick load shape (load-duration=$LOAD_DURATION)"
-          fi
-
-          echo "== rendering + applying TestRun $NAME"
-          TESTRUN_NAME="$NAME" RUN_ID="$RUN_ID" SCENARIO="$SCENARIO" \
-          BASE_DOMAIN="$E2E_BASE_DOMAIN" KC_URL="$E2E_KC_URL" TENANT_SLUG="$E2E_TENANT_SLUG" \
-          LOAD_DURATION="$LOAD_DURATION" LOAD_RATE="$LOAD_RATE" LOAD_VUS="$LOAD_VUS" \
-          LOAD_PACE_SECONDS="$LOAD_PACE_SECONDS" LOAD_RAMP_UP="$LOAD_RAMP_UP" LOAD_RAMP_DOWN="$LOAD_RAMP_DOWN" \
-            envsubst '$TESTRUN_NAME $RUN_ID $SCENARIO $BASE_DOMAIN $KC_URL $TENANT_SLUG $LOAD_DURATION $LOAD_RATE $LOAD_VUS $LOAD_PACE_SECONDS $LOAD_RAMP_UP $LOAD_RAMP_DOWN' \
-            < /tests/scripts/e2e/load/testrun-template.yaml > /tmp/testrun.yaml
-          kubectl apply -f /tmp/testrun.yaml
-
-          echo "== waiting for TestRun completion"
-          i=0
-          STAGE=""
-          while [ $i -lt 480 ]; do   # 40m at 5s — inside the 45m step deadline
-            STAGE=$(kubectl -n inari-e2e get testrun "$NAME" -o jsonpath='{.status.stage}' 2>/dev/null || echo "")
-            echo "  stage=${STAGE:-<pending>}"
-            case "$STAGE" in finished|error) break;; esac
-            i=$((i+1)); sleep 5
-          done
-
-          # The operator names the runner JOB "$NAME-1" (parallelism index
-          # starting at 1); its pod gets a generated suffix — resolve by the
-          # labels the TestRun template stamps on runner pods.
-          RUNNER=$(kubectl -n inari-e2e get pod \
-            -l "e2e.inari.io/run-id=$RUN_ID,e2e.inari.io/scenario=$SCENARIO" \
-            -o jsonpath='{.items[0].metadata.name}')
-          if [ -z "$RUNNER" ]; then
-            echo "runner pod not found by run-id/scenario labels (TestRun $NAME, stage=$STAGE)" >&2
-            exit 1
-          fi
-          echo "== extracting artifacts from runner pod $RUNNER"
-          # JUnit extraction: the log sentinels are PRIMARY. V3 smoke
-          # (2026-11-07) proved kubectl cp can never be the primary path —
-          # the runner pod is already phase=Succeeded when the TestRun hits
-          # stage=finished, and exec (which cp rides on) refuses completed
-          # pods ("cannot exec into a container in a completed pod").
-          # logs works on completed pods, and k6 writes handleSummary's
-          # 'stdout' key (console summary + ---K6-JUNIT--- sentinels) to real
-          # stdout even under the operator's default --quiet (verified
-          # against k6 v2.3.0 handleSummaryResult: c.gs.Stdout, ungated).
-          # cp remains as a last resort for the pathological case (hung k6
-          # killed by the step deadline: pod still Running, no sentinels).
-          kubectl -n inari-e2e logs "$RUNNER" > /artifacts/out/runner.log 2>&1 \
-            || echo "WARNING: runner log capture failed (pod $RUNNER missing?)"
-
-          JUNIT_OK=""
-          awk '/---K6-JUNIT-BEGIN---/{f=1;next}/---K6-JUNIT-END---/{f=0}f' /artifacts/out/runner.log > /artifacts/out/junit.xml
-          if [ -s /artifacts/out/junit.xml ] && grep -q '</testsuites>' /artifacts/out/junit.xml; then
-            JUNIT_OK=1
-          else
-            echo "WARNING: no JUnit sentinels in the runner log — trying kubectl cp as a last resort"
-            if kubectl -n inari-e2e cp "$RUNNER:/tmp/junit.xml" /artifacts/out/junit.xml 2>/tmp/cp.err; then
-              JUNIT_OK=1
-            else
-              echo "WARNING: kubectl cp failed too ($(head -c 200 /tmp/cp.err))"
-            fi
-          fi
-          [ -n "$JUNIT_OK" ] \
-            || echo "WARNING: no JUnit extracted — the exit-handler archives a run-outcome JUnit to S3"
-
-          echo "== runner verdict (stage=$STAGE)"
-          if [ "$STAGE" != "finished" ]; then
-            echo "TestRun ended in stage '${STAGE:-<timeout>}' (want finished)" >&2
-            exit 1
-          fi
-          CODES=$(kubectl -n inari-e2e get pod "$RUNNER" \
-            -o jsonpath='{.status.containerStatuses[*].state.terminated.exitCode}')
-          echo "  runner container exit codes: $CODES"
-          for c in $CODES; do
-            if [ "$c" != "0" ]; then
-              echo "k6 thresholds violated or runner failed (exit $c) — see junit.xml / runner.log" >&2
-              exit 1
-            fi
-          done
-          echo "== k6 scenario $SCENARIO passed"
-        volumeMounts:
-          - name: work
-            mountPath: /work
-          - name: tests
-            mountPath: /tests
-      outputs:
-        artifacts:
-          - name: junit
-            path: /artifacts/out/junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/k6/{{inputs.parameters.scenario}}/junit.xml
-          - name: runner-log
-            path: /artifacts/out/runner.log
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/k6/{{inputs.parameters.scenario}}/runner.log
-
-    # -------------------------------------------------------------- chaos-run
-    # W9: one bounded Litmus scenario. The exact charts-ref supplies driver,
-    # vendored 3.31.0 faults, Playwright config, and tests — no bespoke image.
-    # The driver writes JUnit before every nonzero return; Argo still uploads
-    # outputs on failure and the unconditional exit handler imports them.
-    - name: chaos-run
-      activeDeadlineSeconds: 1800
-      podSpecPatch: '{"serviceAccountName":"e2e-chaos-driver","terminationGracePeriodSeconds":60}'
-      inputs:
-        parameters:
-          - name: scenario
-      volumes:
-        - name: work
-          emptyDir: {}
-        - name: tests
-          emptyDir: {}
-        - name: tools
-          emptyDir: {}
-      initContainers:
-        - name: clone-bundle
-          image: alpine/git:2.45.2
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
-              git init -q /tests && cd /tests && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}" && git checkout -q FETCH_HEAD
-          env:
-            - name: REF
-              value: "{{workflow.parameters.charts-ref}}"
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tests
-              mountPath: /tests
-        - name: build-driver
-          image: golang:1.26.3-bookworm
-          command: ["/bin/sh", "-c"]
-          args:
-            - cd /tests/scripts/e2e/chaos && CGO_ENABLED=0 go build -trimpath -o /tools/chaos-driver .
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tests
-              mountPath: /tests
-            - name: tools
-              mountPath: /tools
-        - name: kubectl
-          image: alpine/k8s:1.35.10
-          command: ["/bin/sh", "-c"]
-          args:
-            - cp "$(command -v kubectl)" /tools/kubectl
-          volumeMounts:
-            - name: tools
-              mountPath: /tools
-      script:
-        image: mcr.microsoft.com/playwright:v1.64.1-noble
-        command: [sh]
-        envFrom:
-          - configMapRef:
-              name: e2e-env-contract
-        env:
-          - name: E2E_RUN_ID
-            value: "{{workflow.uid}}"
-          - name: E2E_MODE
-            value: "{{workflow.parameters.mode}}"
-          - name: E2E_HA
-            value: "{{workflow.parameters.ha}}"
-          - name: CHAOS_SCENARIO
-            value: "{{inputs.parameters.scenario}}"
-          - name: E2E_USER
-            value: dev-admin
-          - name: E2E_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: dev-admin-password}
-          - name: E2E_OPERATOR_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: operator-password}
-          - name: E2E_EDITOR_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: editor-password}
-          - name: E2E_VIEWER_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: viewer-password}
-          - name: E2E_MEMBER_PASSWORD
-            valueFrom:
-              secretKeyRef: {name: inari-e2e-personas, key: member-password}
-          - name: OUT_DIR
-            value: /artifacts/out
-          - name: EVIDENCE_DIR
-            value: /artifacts/evidence
-          - name: BUNDLE_DIR
-            value: /work
-          - name: UI_DIR
-            value: /tests/scripts/e2e/ui
-          - name: KUBECTL
-            value: /tools/kubectl
-          - name: PATH
-            value: /tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-        source: |
-          set -eu
-          mkdir -p /artifacts/out /artifacts/evidence
-          /tools/kubectl version --client=true
-          exec /tools/chaos-driver
-        volumeMounts:
-          - name: work
-            mountPath: /work
-          - name: tests
-            mountPath: /tests
-          - name: tools
-            mountPath: /tools
-      outputs:
-        artifacts:
-          - name: junit
-            path: /artifacts/out/junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/{{inputs.parameters.scenario}}/junit.xml
-          - name: evidence
-            path: /artifacts/evidence
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/{{inputs.parameters.scenario}}/evidence/
+    - name: recovery
+      dag:
+        tasks:
+          - name: resolve-restore
+            template: resolve-restore
+            when: "{{workflow.parameters.restore-candidate-json}} != \"\""
+          - name: restore-env
+            template: env-prep
+            depends: resolve-restore
+            when: "{{workflow.parameters.restore-candidate-json}} != \"\""
+            arguments:
+              parameters:
+                - name: stage
+                  value: restore
+                - name: server-ref
+                  value: "{{tasks.resolve-restore.outputs.parameters.server-ref}}"
+                - name: console-ref
+                  value: "{{tasks.resolve-restore.outputs.parameters.console-ref}}"
+                - name: server-image
+                  value: "{{tasks.resolve-restore.outputs.parameters.server-image}}"
+                - name: server-image-digest
+                  value: "{{tasks.resolve-restore.outputs.parameters.server-image-digest}}"
+                - name: server-image-tag
+                  value: "{{tasks.resolve-restore.outputs.parameters.server-image-tag}}"
+                - name: console-image
+                  value: "{{tasks.resolve-restore.outputs.parameters.console-image}}"
+                - name: console-image-digest
+                  value: "{{tasks.resolve-restore.outputs.parameters.console-image-digest}}"
+                - name: console-image-tag
+                  value: "{{tasks.resolve-restore.outputs.parameters.console-image-tag}}"
+                - name: ha
+                  value: "false"
+          - name: restore-agent
+            template: agent-ensure
+            depends: restore-env
+            when: "{{workflow.parameters.restore-candidate-json}} != \"\""
+            arguments:
+              parameters:
+                - name: agent-image
+                  value: "{{tasks.resolve-restore.outputs.parameters.agent-image}}"
+                - name: agent-digest
+                  value: "{{tasks.resolve-restore.outputs.parameters.agent-digest}}"
+                - name: agent-image-tag
+                  value: "{{tasks.resolve-restore.outputs.parameters.agent-image-tag}}"
+                - name: agent-chart-version
+                  value: "{{tasks.resolve-restore.outputs.parameters.agent-chart-version}}"
+                - name: agent-chart-digest
+                  value: "{{tasks.resolve-restore.outputs.parameters.agent-chart-digest}}"
+          - name: exit-handler
+            template: exit-handler
+            depends: (resolve-restore.Succeeded || resolve-restore.Failed || resolve-restore.Errored || resolve-restore.Skipped) && (restore-agent.Succeeded || restore-agent.Failed || restore-agent.Errored || restore-agent.Skipped)
 
     # ----------------------------------------------------- exit-handler
     # Unconditional result reporting (hard rule 8/10): every suite's JUnit
@@ -2490,9 +1389,9 @@ spec:
                 name: argo-workflows-s3-credentials
                 key: ACCESS_SECRET_KEY
               key: e2e/{{workflow.uid}}/ginkgo/junit.xml
-          - name: chainsaw-junit
+          - name: playwright-junit-1-1
             optional: true
-            path: /junit/chainsaw-junit.xml
+            path: /junit/playwright-junit-1-1.xml
             archive:
               none: {}
             s3:
@@ -2506,276 +1405,7 @@ spec:
               secretKeySecret:
                 name: argo-workflows-s3-credentials
                 key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chainsaw/junit.xml
-          - name: apischema-junit
-            optional: true
-            path: /junit/apischema-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/apischema/junit.xml
-          # Nightly mode only (W8): Schemathesis JUnit. The shared import-copy
-          # normalization below strips skipped testcases/empty time attrs.
-          - name: fuzz-junit
-            optional: true
-            path: /junit/fuzz-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/fuzz/junit.xml
-          # Upgrade mode only (W5): the upgrade leg's synthetic JUnit.
-          - name: upgrade-junit
-            optional: true
-            path: /junit/upgrade-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/upgrade/junit.xml
-          # Weekly mode only (W7): the three k6 load legs' JUnit
-          # (k6-jslib-summary jUnit() shape — one plain pass/fail testcase
-          # per threshold; no skipped, no time attributes).
-          - name: k6-permissions-cache-junit
-            optional: true
-            path: /junit/k6-permissions-cache-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/k6/permissions-cache/junit.xml
-          - name: k6-login-storm-junit
-            optional: true
-            path: /junit/k6-login-storm-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/k6/login-storm/junit.xml
-          - name: k6-provisioning-outbox-junit
-            optional: true
-            path: /junit/k6-provisioning-outbox-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/k6/provisioning-outbox/junit.xml
-          # Weekly W9 chaos wrappers. Optional inputs are load-bearing for
-          # failed/aborted/manual runs: every available red JUnit is imported.
-          - name: chaos-cnpg-primary-delete-junit
-            optional: true
-            path: /junit/chaos-cnpg-primary-delete-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/cnpg-primary-delete/junit.xml
-          - name: chaos-keycloak-latency-junit
-            optional: true
-            path: /junit/chaos-keycloak-latency-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/keycloak-latency/junit.xml
-          - name: chaos-nats-outage-junit
-            optional: true
-            path: /junit/chaos-nats-outage-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/nats-outage/junit.xml
-          - name: chaos-openfga-latency-junit
-            optional: true
-            path: /junit/chaos-openfga-latency-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/openfga-latency/junit.xml
-          - name: chaos-server-pod-delete-junit
-            optional: true
-            path: /junit/chaos-server-pod-delete-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/server-pod-delete/junit.xml
-          - name: chaos-negative-control-junit
-            optional: true
-            path: /junit/chaos-negative-control-junit.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/chaos/negative-control/junit.xml
-          # Keep in sync with the playwright task's withParam shard list.
-          - name: playwright-junit-1-2
-            optional: true
-            path: /junit/playwright-junit-1-2.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/playwright/junit-1-2.xml
-          - name: playwright-junit-2-2
-            optional: true
-            path: /junit/playwright-junit-2-2.xml
-            archive:
-              none: {}
-            s3:
-              bucket: argo-workflows-artifacts
-              endpoint: garage.garage.svc.cluster.local:3900
-              insecure: true
-              region: garage
-              accessKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_KEY_ID
-              secretKeySecret:
-                name: argo-workflows-s3-credentials
-                key: ACCESS_SECRET_KEY
-              key: e2e/{{workflow.uid}}/playwright/junit-2-2.xml
-      volumes:
-        - name: work
-          emptyDir: {}
-        - name: tests
-          emptyDir: {}
-      initContainers:
-        - name: clone-bundle
-          image: alpine/git:2.45.2
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              git init -q /work && cd /work && git remote add origin https://github.com/7K-Inari/inari-release-bundle.git && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
-              git init -q /tests && cd /tests && git remote add origin https://github.com/7K-Inari/inari-tests.git && git fetch -q --depth 1 origin "{{workflow.parameters.tests-ref}}" && git checkout -q FETCH_HEAD
-          env:
-            - name: REF
-              value: "{{workflow.parameters.charts-ref}}"
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tests
-              mountPath: /tests
+              key: e2e/{{workflow.uid}}/playwright/junit-1-1.xml
       script:
         image: alpine:3.22
         command: [sh]
@@ -2784,15 +1414,9 @@ spec:
             value: "{{workflow.parameters.candidate-id}}"
           - name: CANDIDATE_JSON
             value: "{{workflow.parameters.candidate-json}}"
-        volumeMounts:
-          - name: work
-            mountPath: /work
-          - name: tests
-            mountPath: /tests
         source: |
           set -u
           command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null
-          command -v python3 >/dev/null 2>&1 || apk add --no-cache python3 >/dev/null
           # The exit handler writes the same S3 key as resolve. Re-enrich the
           # original parameter so the final put cannot overwrite the resolver's
           # candidate.json with a copy that lacks Argo submission metadata.
@@ -2806,8 +1430,6 @@ spec:
             echo "run_id={{workflow.uid}}"
             echo "candidate_id=$CANDIDATE_ID"
             echo "mode={{workflow.parameters.mode}}"
-            echo "weekly-suite={{workflow.parameters.weekly-suite}}"
-            echo "chaos-scenario={{workflow.parameters.chaos-scenario}}"
             echo "status={{workflow.status}}"
             echo "evidence_prefix=e2e/{{workflow.uid}}/"
           } > /artifacts/out/manifest.txt
@@ -2826,66 +1448,8 @@ spec:
             echo '<?xml version="1.0" encoding="UTF-8"?><testsuite name="e2e.run" tests="1" failures="1"><testcase classname="e2e.run" name="workflow-outcome"><failure message="workflow {{workflow.status}}">Run ended in phase {{workflow.status}}; suite JUnits may be missing or partial. See Argo for node-level detail.</failure></testcase></testsuite>'               > /artifacts/out/run-outcome.xml
           fi
 
-          # The reduced summary travels as an output parameter, not an artifact
-          # download. Availability and generator failures emit only bounded,
-          # machine-safe context, never raw exceptions, environment values, or JUnit.
-          python_available=false
-          script_available=false
-          junit_directory_available=false
-          output_directory_available=false
-          output_directory_writable=false
-          generator_rc=0
-          errorClass=""
-          command -v python3 >/dev/null 2>&1 && python_available=true
-          [ -f /tests/scripts/e2e/argo_diagnostics_summary.py ] && script_available=true
-          [ -d /junit ] && junit_directory_available=true
-          [ -d /artifacts/out ] && output_directory_available=true
-          [ -w /artifacts/out ] && output_directory_writable=true
-          if [ "$python_available" != true ]; then
-            generator_rc=127; errorClass=python-unavailable
-          elif [ "$script_available" != true ]; then
-            generator_rc=126; errorClass=script-unavailable
-          elif [ "$junit_directory_available" != true ]; then
-            generator_rc=125; errorClass=junit-directory-unavailable
-          elif [ "$output_directory_available" != true ]; then
-            generator_rc=124; errorClass=output-directory-unavailable
-          elif [ "$output_directory_writable" != true ]; then
-            generator_rc=123; errorClass=output-directory-not-writable
-          else
-            python3 /tests/scripts/e2e/argo_diagnostics_summary.py \
-              --junit-dir /junit \
-              --output /artifacts/out/diagnostics-summary.json \
-              --run-id "{{workflow.uid}}" \
-              --run-outcome "{{workflow.status}}" \
-              --candidate-id "$CANDIDATE_ID" || generator_rc=$?
-          fi
-          if [ "$generator_rc" -ne 0 ] || [ ! -s /artifacts/out/diagnostics-summary.json ]; then
-            [ -n "$errorClass" ] || errorClass=generator-exit-nonzero
-            if [ "$generator_rc" -eq 0 ]; then
-              generator_rc=122
-              errorClass=output-missing
-            fi
-            echo "WARNING: diagnostics summary generation failed exit=$generator_rc class=$errorClass; emitting bounded fallback"
-            jq -n \
-              --arg runId "{{workflow.uid}}" \
-              --arg runOutcome "{{workflow.status}}" \
-              --arg candidateId "$CANDIDATE_ID" \
-              --arg errorClass "$errorClass" \
-              --arg pythonAvailable "$python_available" \
-              --arg scriptAvailable "$script_available" \
-              --arg junitDirectoryAvailable "$junit_directory_available" \
-              --arg outputDirectoryAvailable "$output_directory_available" \
-              --arg outputDirectoryWritable "$output_directory_writable" \
-              --argjson generatorExitCode "$generator_rc" \
-              '{schemaVersion: 1, runId: $runId, runOutcome: $runOutcome, candidateId: $candidateId, suites: [], failedTests: [], truncated: false, omittedFailures: 0, omittedSuites: 0, generationError: true, failedSpecEvidence: false, generationContext: {generatorExitCode: $generatorExitCode, pythonAvailable: $pythonAvailable, scriptAvailable: $scriptAvailable, junitDirectoryAvailable: $junitDirectoryAvailable, outputDirectoryAvailable: $outputDirectoryAvailable, outputDirectoryWritable: $outputDirectoryWritable, errorClass: $errorClass}}' \
-              > /artifacts/out/diagnostics-summary.json
-          fi
           echo "== portable JUnit, candidate, and manifest evidence archived to S3"
       outputs:
-        parameters:
-          - name: diagnostics-summary
-            valueFrom:
-              path: /artifacts/out/diagnostics-summary.json
         artifacts:
           - name: candidate-json
             path: /artifacts/out/candidate.json

@@ -90,7 +90,7 @@ case "${1:-}" in
       esac
     done
     mkdir -p "$destination"
-    printf 'fixture package\n' > "$destination/$(basename "$chart_path")-$version.tgz"
+    tar -czf "$destination/$(basename "$chart_path")-$version.tgz" -C "$chart_path" .
     ;;
   pull)
     echo 'Error: chart not found' >&2
@@ -147,6 +147,7 @@ assert_contains "$OUTPUT" 'status=warning' "legacy deployment drift should produ
 assert_contains "$OUTPUT" 'candidateResolved=true' "candidate was not resolved"
 assert_contains "$OUTPUT" 'chartsValidated=4' "not all charts were validated"
 assert_contains "$(cat "$RESOLVER_LOG")" "--bundle-ref $SHA" "exact bundle ref was not passed"
+assert_contains "$(cat "$RESOLVER_LOG")" '--tests-ref' "exact test-control ref was not passed"
 assert_contains "$(cat "$ARGO_LOG")" 'lint --offline' "offline Argo lint missing"
 assert_not_contains "$(cat "$HELM_LOG")" 'push ' "preflight must not push"
 assert_not_contains "$(cat "$ARGO_LOG")" 'submit' "preflight must not submit Argo"

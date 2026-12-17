@@ -24,6 +24,11 @@ on:
         description: Exact component tag@digest
         required: true
         type: string
+      chart-ref:
+        description: Matching agent chart tag@digest (required for agent only)
+        required: false
+        type: string
+        default: ""
       source-sha:
         description: Full source commit bound to the OCI artifact
         required: true
@@ -46,6 +51,7 @@ jobs:
   resolve:
     runs-on: ubuntu-latest
     outputs:
+      control-sha: ${{ github.sha }}
       base-json: ${{ steps.debug.outputs.base-json }}
       debug-json: ${{ steps.debug.outputs.debug-json }}
     steps:
@@ -57,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-tests
-          ref: main
+          ref: ${{ github.sha }}
           path: test-control
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
@@ -71,6 +77,7 @@ jobs:
           BASE_REF: ${{ inputs.base-bundle-ref }}
           COMPONENT: ${{ inputs.component }}
           OVERRIDE_REF: ${{ inputs.override-ref }}
+          CHART_REF: ${{ inputs.chart-ref }}
           SOURCE_SHA: ${{ inputs.source-sha }}
           SOURCE_TAG: ${{ inputs.source-tag }}
           REASON: ${{ inputs.reason }}
@@ -84,10 +91,18 @@ jobs:
           [[ "$BASE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo "base-bundle-ref must be a full commit" >&2; exit 1; }
           test-control/scripts/release-resolve.sh resolve \
             --channel "$CHANNEL" --bundle-root "$GITHUB_WORKSPACE" --bundle-ref "$BASE_REF" \
-            --output base-candidate.json --summary base-candidate.md
+            --tests-ref "$CONTROL_SHA" --output base-candidate.json --summary base-candidate.md
+          chart_args=()
+          if [ "$COMPONENT" = agent ]; then
+            [ -n "$CHART_REF" ] || { echo "agent override requires chart-ref" >&2; exit 1; }
+            chart_args=(--chart-ref "$CHART_REF")
+          else
+            [ -z "$CHART_REF" ] || { echo "chart-ref is accepted only for agent" >&2; exit 1; }
+          fi
           test-control/scripts/debug-component.mjs \
             --candidate base-candidate.json \
             --component "$COMPONENT" --override-ref "$OVERRIDE_REF" \
+            "${chart_args[@]}" \
             --source-sha "$SOURCE_SHA" --source-tag "$SOURCE_TAG" \
             --control-sha "$CONTROL_SHA" --control-ref "$CONTROL_REF" \
             --event "$EVENT" --workflow-ref "$WORKFLOW_REF" --reason "$REASON" \
@@ -109,7 +124,7 @@ jobs:
   debug:
     needs: resolve
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 120
     outputs:
       rc: ${{ steps.wait.outputs.rc }}
       wf-name: ${{ steps.submit.outputs.wf-name }}
@@ -120,12 +135,13 @@ jobs:
       ARGO_HTTP1: "true"
       ARGO_TOKEN: ${{ secrets.ARGO_TOKEN }}
       CANDIDATE_JSON: ${{ needs.resolve.outputs.debug-json }}
+      RESTORE_JSON: ${{ needs.resolve.outputs.base-json }}
       CHANNEL: ${{ inputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-tests
-          ref: main
+          ref: ${{ github.sha }}
           path: test-control
       - name: Require token and install Argo
         run: |
@@ -140,7 +156,8 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' "$CANDIDATE_JSON" > debug-candidate.json
-          test-control/scripts/argo-submit-candidate.sh debug-candidate.json smoke "$CHANNEL" main
+          printf '%s\n' "$RESTORE_JSON" > restore-candidate.json
+          test-control/scripts/argo-submit-candidate.sh debug-candidate.json smoke "$CHANNEL" "${{ needs.resolve.outputs.control-sha }}" restore-candidate.json
       - name: Wait for diagnostic
         id: wait
         env:
@@ -148,9 +165,9 @@ jobs:
         run: |
           set -uo pipefail
           rc=1
-          for i in $(seq 1 60); do
+          for i in $(seq 1 110); do
             phase=$(argo get -n inari-e2e "$WF" -o json 2>/dev/null | jq -r '.status.phase // empty' || true)
-            echo "[$i/60] $(date -u +%H:%M:%SZ) phase=${phase:-unknown}"
+            echo "[$i/110] $(date -u +%H:%M:%SZ) phase=${phase:-unknown}"
             case "$phase" in
               Succeeded) rc=0; break;;
               Failed|Error) rc=1; break;;
@@ -165,93 +182,29 @@ jobs:
           RC: ${{ steps.wait.outputs.rc }}
         run: exit "${RC:-1}"
 
-  restore:
-    needs: [resolve, debug]
-    if: always() && needs.resolve.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 70
-    outputs:
-      rc: ${{ steps.wait.outputs.rc }}
-      wf-name: ${{ steps.submit.outputs.wf-name }}
-      wf-uid: ${{ steps.submit.outputs.wf-uid }}
-    env:
-      ARGO_SERVER: argo-workflows.7kgroup.org:443
-      ARGO_SECURE: "true"
-      ARGO_HTTP1: "true"
-      ARGO_TOKEN: ${{ secrets.ARGO_TOKEN }}
-      CANDIDATE_JSON: ${{ needs.resolve.outputs.base-json }}
-      CHANNEL: ${{ inputs.channel }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: 7K-Inari/inari-tests
-          ref: main
-          path: test-control
-      - name: Require token and install Argo
-        run: |
-          set -euo pipefail
-          test -n "$ARGO_TOKEN" || { echo "::error::ARGO_TOKEN is required (full Bearer header)"; exit 1; }
-          curl -sfL -o argo.gz https://github.com/argoproj/argo-workflows/releases/download/v4.1.6/argo-linux-amd64.gz
-          gunzip -f argo.gz
-          chmod +x argo
-          sudo mv argo /usr/local/bin/argo
-      - name: Restore the immutable base candidate
-        id: submit
-        run: |
-          set -euo pipefail
-          printf '%s\n' "$CANDIDATE_JSON" > restore-candidate.json
-          test-control/scripts/argo-submit-candidate.sh restore-candidate.json smoke "$CHANNEL" main
-      - name: Wait for base restoration
-        id: wait
-        env:
-          WF: ${{ steps.submit.outputs.wf-name }}
-        run: |
-          set -uo pipefail
-          rc=1
-          for i in $(seq 1 60); do
-            phase=$(argo get -n inari-e2e "$WF" -o json 2>/dev/null | jq -r '.status.phase // empty' || true)
-            echo "[$i/60] $(date -u +%H:%M:%SZ) phase=${phase:-unknown}"
-            case "$phase" in
-              Succeeded) rc=0; break;;
-              Failed|Error) rc=1; break;;
-            esac
-            sleep 60
-          done
-          argo get -n inari-e2e "$WF" 2>/dev/null | tail -25 || true
-          echo "rc=$rc" >> "$GITHUB_OUTPUT"
-      - name: Restoration result
-        if: always()
-        env:
-          RC: ${{ steps.wait.outputs.rc }}
-        run: exit "${RC:-1}"
-
   result:
-    needs: [resolve, debug, restore]
+    needs: [resolve, debug]
     if: always() && needs.resolve.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Record non-release diagnostic result
         env:
           DEBUG_RESULT: ${{ needs.debug.result }}
-          RESTORE_RESULT: ${{ needs.restore.result }}
           DEBUG_WF: ${{ needs.debug.outputs.wf-name }}
           DEBUG_UID: ${{ needs.debug.outputs.wf-uid }}
-          RESTORE_WF: ${{ needs.restore.outputs.wf-name }}
-          RESTORE_UID: ${{ needs.restore.outputs.wf-uid }}
           COMPONENT: ${{ inputs.component }}
           OVERRIDE_REF: ${{ inputs.override-ref }}
         run: |
           set -euo pipefail
           conclusion=failure
-          if [ "$DEBUG_RESULT" = success ] && [ "$RESTORE_RESULT" = success ]; then conclusion=success; fi
+          if [ "$DEBUG_RESULT" = success ]; then conclusion=success; fi
           jq -n \
             --arg component "$COMPONENT" --arg overrideRef "$OVERRIDE_REF" \
             --arg debugWorkflow "$DEBUG_WF" --arg debugUid "$DEBUG_UID" \
-            --arg restoreWorkflow "$RESTORE_WF" --arg restoreUid "$RESTORE_UID" \
             --arg conclusion "$conclusion" \
-            '{schemaVersion:1,kind:"single-component-diagnostic",releaseCredit:false,component:$component,overrideRef:$overrideRef,debugWorkflow:$debugWorkflow,debugUid:$debugUid,restoreWorkflow:$restoreWorkflow,restoreUid:$restoreUid,conclusion:$conclusion}' \
+            '{schemaVersion:1,kind:"single-component-diagnostic",releaseCredit:false,component:$component,overrideRef:$overrideRef,debugWorkflow:$debugWorkflow,debugUid:$debugUid,restoration:{strategy:"onExit",workflow:$debugWorkflow,uid:$debugUid},conclusion:$conclusion}' \
             > debug-result.json
-          echo "release credit: none; base restoration conclusion: $RESTORE_RESULT"
+          echo "release credit: none; debug and on-exit restoration conclusion: $DEBUG_RESULT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -261,6 +214,5 @@ jobs:
       - name: Diagnostic and restoration gate
         env:
           DEBUG_RESULT: ${{ needs.debug.result }}
-          RESTORE_RESULT: ${{ needs.restore.result }}
         run: |
-          [ "$DEBUG_RESULT" = success ] && [ "$RESTORE_RESULT" = success ]
+          [ "$DEBUG_RESULT" = success ]

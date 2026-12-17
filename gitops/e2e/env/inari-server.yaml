@@ -3,16 +3,9 @@
 # upstream GHCR tag@digest selected by the immutable candidate.
 #
 # Baseline is the NON-HA app trim (1 server replica, memory cache, no
-# kubeproxy). NATS stays 3-node with R=3 streams in every mode: repeatedly
-# remapping all consumers between R=1 and R=3 corrupts their Raft state.
-# HA legs and candidate image tags are applied per run by the W3 env-prep
-# step (JSON-patch on /spec/sources/0 below; the env pointer app ignores
-# exactly those fields via ignoreDifferences); this file is the steady state
-# the env converges back to.
-#
-# Multi-source: [0] is the chart under test; [1] attaches the chainsaw
-# PostSync smoke hook (gitops/e2e/chainsaw-hooks/) so every sync of THIS app
-# — including every env-prep candidate flip — is smoke-gated.
+# kubeproxy, single-node NATS with R=1 streams). Candidate image tags are
+# applied per run by env-prep; release and targeted Ginkgo/Playwright smoke
+# execute through Argo rather than a second PostSync assertion framework.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -44,9 +37,9 @@ spec:
           nats:
             enabled: false
             url: nats://nats:4222
-            streamReplicas: 3
-          # kubectl gateway is covered by the docker-only suite
-          # (scripts/e2e/kubectl/kubectl-tunnel.sh); its image is published
+            streamReplicas: 1
+          # kubectl gateway is covered by the deferred docker-only suite
+          # (manual/kubectl-tunnel.sh); its image is published
           # only at server release time — enabling it here would
           # ImagePullBackOff on the chart's appVersion tag.
           kubeproxy:
@@ -128,13 +121,6 @@ spec:
             kvMount: secret
             authMethod: kubernetes
             role: inari-e2e-server
-    # PostSync smoke hook manifests (see the header comment above). Pins
-    # main: steady-state test definitions for steady-state syncs; per-run
-    # candidate assertions run in the workflow's chainsaw-verify leg at
-    # charts-ref.
-    - repoURL: https://github.com/7K-Inari/inari-tests.git
-      targetRevision: main
-      path: gitops/e2e/chainsaw-hooks
   destination:
     server: https://kubernetes.default.svc
     namespace: inari-e2e

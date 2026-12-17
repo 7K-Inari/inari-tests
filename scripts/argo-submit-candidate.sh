@@ -6,7 +6,12 @@ CANDIDATE=${1:?candidate JSON path required}
 MODE=${2:-smoke}
 CHANNEL=${3:-rc}
 TESTS_REF=${4:-main}
+RESTORE_CANDIDATE=${5:-}
 [ -f "$CANDIDATE" ] || { echo "candidate JSON not found: $CANDIDATE" >&2; exit 1; }
+if [ -n "$RESTORE_CANDIDATE" ] && [ ! -f "$RESTORE_CANDIDATE" ]; then
+  echo "restore candidate JSON not found: $RESTORE_CANDIDATE" >&2
+  exit 1
+fi
 command -v argo >/dev/null 2>&1 || { echo "argo is required" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "jq is required" >&2; exit 1; }
 
@@ -48,8 +53,10 @@ args=(submit --from workflowtemplate/e2e-stack -n inari-e2e
   -p "console-src-tag=$(value .console.sourceTag)"
   -p "console-image-digest=$(value .console.bundleDigest)"
   -p "console-image-tag=$(tag .console.bundleRef)"
-  -p "cosign-verify=true"
-  -p "include-quarantined=false")
+  -p "cosign-verify=true")
+if [ -n "$RESTORE_CANDIDATE" ]; then
+  args+=(-p "restore-candidate-json=$(jq -c . "$RESTORE_CANDIDATE")")
+fi
 
 name=$(argo "${args[@]}" -o name)
 uid=$(argo get -n inari-e2e "$name" -o json | jq -r '.metadata.uid // empty')

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kube"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kube"
 )
 
 // Client talks to openfga.<ns>.svc:8080 (no auth in the e2e stack).

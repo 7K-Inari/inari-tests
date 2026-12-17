@@ -9,7 +9,7 @@ fail() {
 
 emit_classification() {
   local input=$1
-  local stage failure component failed_spec chart_path run_id merge_sha
+  local stage failure component failed_spec chart_path run_id merge_sha version
   stage=$(jq -r '.stage // ""' "$input")
   failure=$(jq -r '.failure // ""' "$input")
   component=$(jq -r '.component // "server"' "$input")
@@ -17,6 +17,7 @@ emit_classification() {
   chart_path=$(jq -r '.chartPath // ""' "$input")
   run_id=$(jq -r '.runId // ""' "$input")
   merge_sha=$(jq -r '.mergeSha // ""' "$input")
+  version=$(jq -r '.version // ""' "$input")
 
   if [ "$stage" = none ]; then
     printf 'class=none\n'
@@ -25,6 +26,12 @@ emit_classification() {
   fi
 
   local owner next class
+  case "$component" in
+    server) owner=inari-server ;;
+    agent) owner=inari-agent ;;
+    console) owner=inari-ui ;;
+    *) fail "unknown component '$component'" ;;
+  esac
   case "$stage" in
     static)
       class=static
@@ -33,13 +40,16 @@ emit_classification() {
       ;;
     artifact)
       class=artifact
-      owner="inari-$component"
-      next="gh workflow run publish.yml --repo 7K-Inari/inari-$component"
+      [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+        || fail "artifact classification requires a strict stable component version"
+      next="gh workflow run release.yml --repo 7K-Inari/$owner --ref v$version -f version=$version"
       ;;
     smoke)
       class=smoke
-      owner="inari-$component"
-      next="gh workflow run targeted.yaml --repo 7K-Inari/inari-tests -f suite=ginkgo -f focus=\"$failed_spec\" -f tests-ref=main -f server-ref=main -f console-ref=main"
+      suite=ginkgo
+      selector=focus
+      if [ "$component" = console ]; then suite=playwright; selector=target; fi
+      next="gh workflow run targeted.yaml --repo 7K-Inari/inari-tests -f suite=$suite -f $selector=\"$failed_spec\" -f tests-ref=main -f server-ref=main -f console-ref=main"
       ;;
     publish)
       class=publish
@@ -50,7 +60,7 @@ emit_classification() {
     deployment-proposal)
       class=deployment-proposal
       owner=inari-release-bundle
-      next='gh workflow run release.yaml --repo 7K-Inari/inari-release-bundle -f repair-stage=deployment-proposal'
+      next='Manual repair required: deployment-proposal automation is deferred; see docs/release.md'
       ;;
     deploy)
       class=deployed-regression
@@ -78,7 +88,7 @@ emit_classification() {
 }
 
 write_input() {
-  local output=$1 stage=$2 failure=$3 component=$4 failed_spec=$5 chart_path=$6 run_id=$7 merge_sha=$8
+  local output=$1 stage=$2 failure=$3 component=$4 failed_spec=$5 chart_path=$6 run_id=$7 merge_sha=$8 version=${9:-}
   jq -n \
     --arg stage "$stage" \
     --arg failure "$failure" \
@@ -87,13 +97,14 @@ write_input() {
     --arg chartPath "$chart_path" \
     --arg runId "$run_id" \
     --arg mergeSha "$merge_sha" \
-    '{stage:$stage,failure:$failure,component:$component,failedSpec:$failedSpec,chartPath:$chartPath,runId:$runId,mergeSha:$mergeSha}' > "$output"
+    --arg version "$version" \
+    '{stage:$stage,failure:$failure,component:$component,failedSpec:$failedSpec,chartPath:$chartPath,runId:$runId,mergeSha:$mergeSha,version:$version}' > "$output"
 }
 
 check_candidate() {
   local candidate=$1 work=$2
   command -v oras >/dev/null 2>&1 || fail "oras is required for candidate verification"
-  local component ref_field ref expected actual
+  local component ref_field ref expected actual version
   for component in server agent console; do
     case "$component" in
       server) ref_field=imageRef ;;
@@ -107,7 +118,8 @@ check_candidate() {
     expected=${ref##*@}
     actual=$(oras resolve "$ref")
     if [ "$actual" != "$expected" ]; then
-      write_input "$work/failure.json" artifact "$component digest mismatch: $ref resolves to $actual" "$component" '' '' '' ''
+      version=$(jq -r --arg component "$component" '.[$component].version // ""' "$candidate")
+      write_input "$work/failure.json" artifact "$component digest mismatch: $ref resolves to $actual" "$component" '' '' '' '' "$version"
       emit_classification "$work/failure.json"
       return 1
     fi

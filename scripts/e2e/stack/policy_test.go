@@ -5,14 +5,14 @@ package stack_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/suite"
+	"7k-inari/inari-tests/scripts/e2e/stack/suite"
 )
 
 // Policy evaluate phase: the deny-latest-image matrix — :latest/untagged
 // denied with the deny-latest-image rule, pinned tag/digest allowed, and a
 // disabled policy must not gate the request (negative control). Ordered: the
 // specs share the policy created in BeforeAll.
-var _ = Describe("Policy evaluate", Label(suite.LabelP0), Label(suite.LabelPolicy), Ordered, func() {
+var _ = Describe("Policy evaluate", Label(suite.LabelSmoke), Label(suite.LabelPolicy), Ordered, func() {
 	var policyID string
 
 	BeforeAll(func() {

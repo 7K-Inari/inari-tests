@@ -19,8 +19,8 @@
 #   plan open question §9.3, ruled Q7). The token Secret is harvested into GH
 #   secrets by W4 after this merges.
 ---
-# e2e-runner — default workflow SA (resolve / env-prep / chainsaw / ginkgo /
-# playwright / apischema / exit handler pods).
+# e2e-runner — default workflow SA (resolve / env-prep / Ginkgo /
+# Playwright / exit handler pods).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -41,12 +41,10 @@ rules:
   - apiGroups: ["argoproj.io"]
     resources: ["workflowtaskresults"]
     verbs: ["create", "patch"]
-  # Ginkgo suite: handoff CM, toolbox exec, HA disruption pod kills.
-  # "create" is for the chainsaw-verify leg (runs as this SA): the bootstrap
-  # tests kubectl-run ephemeral probe pods (keycloak-realm, openfga-health).
+  # Ginkgo suite: handoff CM and toolbox exec; no workload mutation.
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["get", "list", "watch", "create", "delete"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create"]
@@ -65,17 +63,10 @@ rules:
     resources: ["secrets"]
     resourceNames: ["inari-e2e-personas", "inari-keycloak-admin"]
     verbs: ["get"]
-  # Suite + chainsaw assertions.
+  # Suite readiness and compatibility assertions.
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets"]
     verbs: ["get", "list", "watch"]
-  # HA(b) restarts exactly the server Deployment under traffic. Rollout
-  # restart patches pod-template metadata; grant no other Deployment mutation.
-  - apiGroups: ["apps"]
-    resources: ["deployments"]
-    resourceNames: ["inari-server"]
-    verbs: ["patch"]
-  # HA(c)/(b) disruption assertions inspect the server PDB.
   - apiGroups: ["policy"]
     resources: ["poddisruptionbudgets"]
     verbs: ["get", "list", "watch"]
@@ -179,63 +170,6 @@ subjects:
   - kind: ServiceAccount
     name: argo-workflows-workflow-controller
     namespace: argo-workflows
----
-# e2e-chainsaw-hook — PostSync smoke Job (gitops/e2e/chainsaw-hooks/).
-# Assert-only + ephemeral probe pods (psql on the CNPG primary is pod-local
-# peer auth — no secret access needed).
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: e2e-chainsaw-hook
-  namespace: inari-e2e
-  labels:
-    app.kubernetes.io/part-of: inari-e2e-workflows
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: e2e-chainsaw
-  namespace: inari-e2e
-  labels:
-    app.kubernetes.io/part-of: inari-e2e-workflows
-rules:
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list", "watch", "create", "delete"]
-  - apiGroups: [""]
-    resources: ["pods/exec"]
-    verbs: ["create"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["get", "list"]
-  - apiGroups: ["apps"]
-    resources: ["deployments", "statefulsets"]
-    verbs: ["get", "list"]
-  - apiGroups: ["postgresql.cnpg.io"]
-    resources: ["clusters"]
-    verbs: ["get", "list"]
-  - apiGroups: ["k8s.keycloak.org"]
-    resources: ["keycloaks", "keycloakrealmimports"]
-    verbs: ["get", "list"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: e2e-chainsaw-hook
-  namespace: inari-e2e
-  labels:
-    app.kubernetes.io/part-of: inari-e2e-workflows
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: e2e-chainsaw
-subjects:
-  - kind: ServiceAccount
-    name: e2e-chainsaw-hook
-    namespace: inari-e2e
 ---
 # e2e-seed — the persona/handoff seed step (W3a contract): writes the
 # e2e-handoff ConfigMap, ensures the toolbox pod, reads persona + KC
@@ -446,10 +380,7 @@ subjects:
     namespace: inari-e2e
 ---
 # Namespaces are cluster-scoped, so a namespaced Role cannot grant reading
-# even THIS namespace — but chainsaw (DAG leg + PostSync hook) and parts of
-# the Ginkgo suite assert the namespace exists (live-verified 2026-11-06:
-# chainsaw INTERNAL ERROR "cannot get resource namespaces"). get pinned to
-# the two e2e namespaces by name.
+# even THIS namespace. The Ginkgo suite asserts both e2e namespaces exist.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -475,9 +406,6 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: e2e-runner
-    namespace: inari-e2e
-  - kind: ServiceAccount
-    name: e2e-chainsaw-hook
     namespace: inari-e2e
 ---
 # e2e-runner reads the agent's ESO-projected OIDC client secret (the Ginkgo
@@ -678,67 +606,3 @@ metadata:
   annotations:
     kubernetes.io/service-account.name: e2e-submitter
 type: kubernetes.io/service-account-token
----
-# e2e-load — the k6 load legs (W7; k6-run template in the e2e-stack
-# WorkflowTemplate). Creates TestRuns + script ConfigMaps, watches runner
-# pods, extracts artifacts (pods/log for the sentinel-primary JUnit
-# extraction, pods/exec for the kubectl cp last resort), then deletes both. Deliberately NO secrets access:
-# persona passwords resolve kubelet-side in the runner pods (env valueFrom).
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: e2e-load
-  namespace: inari-e2e
-  labels:
-    app.kubernetes.io/part-of: inari-e2e-workflows
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: e2e-load
-  namespace: inari-e2e
-  labels:
-    app.kubernetes.io/part-of: inari-e2e-workflows
-rules:
-  # Argo wait-container plumbing.
-  - apiGroups: ["argoproj.io"]
-    resources: ["workflowtaskresults"]
-    verbs: ["create", "patch"]
-  # TestRun lifecycle. delete is the cleanup step; the runner pods are
-  # owner-referenced and die with the TestRun.
-  - apiGroups: ["k6.io"]
-    resources: ["testruns"]
-    verbs: ["get", "list", "watch", "create", "delete"]
-  # Script ConfigMaps (named e2e-k6-<run>-<scenario>; create cannot be
-  # resourceNames-restricted — same semantics note as e2e-agent-ensure).
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["get", "create", "delete"]
-  # Runner pods: stage polling, log capture (the JUnit sentinel source),
-  # kubectl cp last resort (needs pods/exec; only viable on still-Running
-  # pods — completed pods refuse exec).
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["pods/exec"]
-    verbs: ["create"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: e2e-load
-  namespace: inari-e2e
-  labels:
-    app.kubernetes.io/part-of: inari-e2e-workflows
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: e2e-load
-subjects:
-  - kind: ServiceAccount
-    name: e2e-load
-    namespace: inari-e2e

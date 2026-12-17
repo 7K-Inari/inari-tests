@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kube"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kube"
 )
 
 // Client talks to the realm `inari` on keycloak-service.<ns>.svc:8080.

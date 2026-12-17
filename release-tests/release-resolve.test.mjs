@@ -12,6 +12,7 @@ const SHA = {
   agent: "3".repeat(40),
   console: "4".repeat(40),
   contract: "5".repeat(40),
+  tests: "6".repeat(40),
 };
 const digest = (letter) => `sha256:${letter.repeat(64)}`;
 const versions = { server: "4.1.7", agent: "0.7.0", console: "2.2.0", contract: "4.1.1" };
@@ -82,17 +83,18 @@ function makeIo(overrides = {}) {
 describe("direct release resolution", () => {
   it("resolves exact stable components from RC chart pins without lock or normalized identity", async () => {
     const first = await resolveRelease(
-      { channel: "rc", bundleRef: SHA.bundle, runContext: { runId: "42", runAttempt: "1", pullRequest: 7 } },
+      { channel: "rc", bundleRef: SHA.bundle, testsRef: SHA.tests, runContext: { runId: "42", runAttempt: "1", pullRequest: 7 } },
       makeIo(),
     );
     const rerun = await resolveRelease(
-      { channel: "rc", bundleRef: SHA.bundle, runContext: { runId: "42", runAttempt: "2", pullRequest: 7 } },
+      { channel: "rc", bundleRef: SHA.bundle, testsRef: SHA.tests, runContext: { runId: "42", runAttempt: "2", pullRequest: 7 } },
       makeIo(),
     );
 
     assert.equal(first.componentChannel, "stable");
-    assert.equal(first.resolverVersion, 4);
+    assert.equal(first.resolverVersion, 5);
     assert.equal(first.bundle.sourceSha, SHA.bundle);
+    assert.equal(first.testControl.sourceSha, SHA.tests);
     assert.equal(first.server.sourceSha, SHA.server);
     assert.equal(first.agent.sourceSha, SHA.agent);
     assert.equal(first.console.sourceSha, SHA.console);
@@ -109,6 +111,11 @@ describe("direct release resolution", () => {
     }
     assert.match(first.candidateId, /^sha256:[a-f0-9]{64}$/);
     assert.equal(rerun.candidateId, first.candidateId);
+    const otherTests = await resolveRelease(
+      { channel: "rc", bundleRef: SHA.bundle, testsRef: "7".repeat(40) },
+      makeIo(),
+    );
+    assert.notEqual(otherTests.candidateId, first.candidateId);
 
     const result = createReleaseResult(first, {
       conclusion: "success",
@@ -121,37 +128,39 @@ describe("direct release resolution", () => {
     assert.equal(result.candidateId, first.candidateId);
     assert.equal(result.lockHash, undefined);
     assert.equal(result.headSha, SHA.bundle);
+    assert.equal(result.testControl.sourceSha, SHA.tests);
   });
 
   it("uses the same direct pin resolution for stable Release PRs", async () => {
     const io = makeIo({ chartVersion: "1.2.3", releaseChannel: "stable" });
-    const candidate = await resolveRelease({ channel: "stable", bundleRef: SHA.bundle }, io);
+    const candidate = await resolveRelease({ channel: "stable", bundleRef: SHA.bundle, testsRef: SHA.tests }, io);
     assert.equal(candidate.channel, "stable");
     assert.equal(candidate.bundle.charts["inari-console"].version, "1.2.3");
   });
 
   it("rejects component prereleases and pin mismatches", async () => {
     await assert.rejects(
-      resolveRelease({ channel: "rc", bundleRef: SHA.bundle }, makeIo({ appVersions: { "inari-server": "4.1.8-rc.1" } })),
+      resolveRelease({ channel: "rc", bundleRef: SHA.bundle, testsRef: SHA.tests }, makeIo({ appVersions: { "inari-server": "4.1.8-rc.1" } })),
       /stable|appVersion|match/,
     );
     await assert.rejects(
-      resolveRelease({ channel: "rc", bundleRef: SHA.bundle }, makeIo({ agentChart: { version: "0.7.1", appVersion: "v0.7.1" } })),
+      resolveRelease({ channel: "rc", bundleRef: SHA.bundle, testsRef: SHA.tests }, makeIo({ agentChart: { version: "0.7.1", appVersion: "v0.7.1" } })),
       /chart version/,
     );
   });
 
   it("fails closed if an artifact tag moves between resolution and verification", async () => {
     await assert.rejects(
-      resolveRelease({ channel: "rc", bundleRef: SHA.bundle }, makeIo({ driftOnSecondRead: new Map() })),
+      resolveRelease({ channel: "rc", bundleRef: SHA.bundle, testsRef: SHA.tests }, makeIo({ driftOnSecondRead: new Map() })),
       /digest.*changed|moved/,
     );
   });
 
   it("requires an exact bundle commit and matching channel metadata", async () => {
     await assert.rejects(resolveRelease({ channel: "rc", bundleRef: "main" }, makeIo()), /full bundle commit/);
+    await assert.rejects(resolveRelease({ channel: "rc", bundleRef: SHA.bundle }, makeIo()), /test-control|test implementation|tests-ref/);
     await assert.rejects(
-      resolveRelease({ channel: "rc", bundleRef: SHA.bundle }, makeIo({ releaseChannel: "stable" })),
+      resolveRelease({ channel: "rc", bundleRef: SHA.bundle, testsRef: SHA.tests }, makeIo({ releaseChannel: "stable" })),
       /release-channel/,
     );
   });

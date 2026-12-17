@@ -279,6 +279,7 @@ export async function resolveRelease(input, io) {
   const channel = input.channel;
   if (!["rc", "stable"].includes(channel)) throw new Error("channel must be rc or stable");
   if (!SHA.test(input.bundleRef || "")) throw new Error("resolution requires a full bundle commit");
+  if (!SHA.test(input.testsRef || "")) throw new Error("resolution requires a full test-control commit (tests-ref)");
   const bundleRef = input.bundleRef;
   const bundle = await readBundle(io, bundleRef, channel);
   const selection = await resolveSelection({
@@ -290,11 +291,12 @@ export async function resolveRelease(input, io) {
   const releases = await verifySelection(selection, io);
   const candidate = {
     schemaVersion: 1,
-    resolverVersion: 4,
+    resolverVersion: 5,
     channel,
     componentChannel: "stable",
     runContext: input.runContext || {},
     bundle: { sourceSha: bundleRef, charts: bundle.charts },
+    testControl: { sourceSha: input.testsRef },
     ...componentEvidence(selection, releases),
   };
   const identity = { ...candidate };
@@ -319,6 +321,7 @@ export function releaseMarkdown(candidate) {
     `- **Candidate ID:** \`${candidate.candidateId}\``,
     "- **Component channel:** `STABLE` (only bundle charts use the release channel)",
     `- **Bundle source:** \`${candidate.bundle.sourceSha}\``,
+    `- **Test control:** \`${candidate.testControl.sourceSha}\``,
     `- **UI/server contract:** \`${candidate.console.serverContract}\``,
     "",
     "| Artifact | Version | Source SHA | Digest |",
@@ -347,6 +350,7 @@ export function createReleaseResult(candidate, outcome) {
     schemaVersion: 1,
     candidateId: candidate.candidateId,
     headSha: candidate.bundle.sourceSha,
+    testControl: candidate.testControl,
     pullRequest: candidate.runContext?.pullRequest ?? null,
     runId,
     runAttempt,
@@ -487,7 +491,7 @@ async function main() {
   if (command !== "resolve") {
     throw new Error("usage: release-resolve.sh {resolve|result} [options]");
   }
-  const args = parseArgs(rest, new Set(["bundle-root", "channel", "bundle-ref", "output", "summary"]));
+  const args = parseArgs(rest, new Set(["bundle-root", "channel", "bundle-ref", "tests-ref", "output", "summary"]));
   const bundleRoot = resolve(args["bundle-root"] || dirname(dirname(fileURLToPath(import.meta.url))));
   const runContext = {
     ...(process.env.GITHUB_RUN_ID ? { runId: process.env.GITHUB_RUN_ID } : {}),
@@ -497,6 +501,7 @@ async function main() {
   const candidate = await resolveRelease({
     channel: args.channel || "rc",
     bundleRef: args["bundle-ref"],
+    testsRef: args["tests-ref"],
     runContext,
   }, makeIo(bundleRoot));
   const output = args.output || "release-candidate.json";

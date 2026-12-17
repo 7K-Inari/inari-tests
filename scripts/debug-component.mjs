@@ -55,8 +55,22 @@ function parseOverride(component, reference) {
   return { definition, tag, digest };
 }
 
+function parseAgentChart(reference) {
+  const prefix = "ghcr.io/7k-inari/charts/inari-agent:";
+  if (typeof reference !== "string" || !reference.startsWith(prefix)) {
+    throw new Error("agent override requires a matching chart tag@digest override");
+  }
+  const separator = reference.lastIndexOf("@");
+  const tag = reference.slice(prefix.length, separator);
+  const digest = reference.slice(separator + 1);
+  if (separator < 0 || !TAG.test(tag) || !DIGEST.test(digest)) {
+    throw new Error("agent chart override must use exact tag@digest with a sha256 digest");
+  }
+  return { tag, digest };
+}
+
 export async function createDebugCandidate(base, input, io) {
-  if (!base || base.resolverVersion !== 4 || base.componentChannel !== "stable") {
+  if (!base || base.resolverVersion !== 5 || base.componentChannel !== "stable") {
     throw new Error("base candidate must come from direct stable-pin resolution");
   }
   if (!SHA.test(base.bundle?.sourceSha || "") || !DIGEST.test(base.candidateId || "")) {
@@ -66,6 +80,9 @@ export async function createDebugCandidate(base, input, io) {
   if (!SHA.test(input.sourceSha || "")) throw new Error("override sourceSha must be a full lowercase commit");
   if (input.sourceTag && !TAG.test(input.sourceTag)) throw new Error("override sourceTag is invalid");
   if (!SHA.test(input.controlSha || "")) throw new Error("resolver control SHA must be a full commit");
+  if (base.testControl?.sourceSha !== input.controlSha) {
+    throw new Error("base candidate test-control SHA does not match the debug resolver");
+  }
   if (input.controlRef !== "refs/heads/main") throw new Error("debug resolver control must be on main");
   if (input.event !== "workflow_dispatch") throw new Error("debug override requires workflow_dispatch");
   if (typeof input.reason !== "string" || !input.reason.trim() || input.reason.length > 200 || /[\r\n]/.test(input.reason)) {
@@ -84,6 +101,25 @@ export async function createDebugCandidate(base, input, io) {
     sourceTag: input.sourceTag,
   });
 
+  let agentChart;
+  if (input.component === "agent") {
+    agentChart = parseAgentChart(input.chartRef);
+    const agentVersion = tag.replace(/^v/, "");
+    if (agentChart.tag !== agentVersion) {
+      throw new Error(`agent chart version ${agentChart.tag} does not match image version ${agentVersion}`);
+    }
+    const actualChartDigest = await io.resolveDigest(`ghcr.io/7k-inari/charts/inari-agent:${agentChart.tag}`);
+    if (actualChartDigest !== agentChart.digest) {
+      throw new Error(`agent chart tag ${agentChart.tag} moved to ${actualChartDigest}, expected ${agentChart.digest}`);
+    }
+    const chart = await io.readAgentChart(input.chartRef);
+    if (chart.version !== agentChart.tag || chart.appVersion !== tag) {
+      throw new Error(`agent chart version/appVersion ${chart.version}/${chart.appVersion} does not match ${agentChart.tag}/${tag}`);
+    }
+  } else if (input.chartRef) {
+    throw new Error("chartRef is accepted only for an agent override");
+  }
+
   const debugCandidate = structuredClone(base);
   const component = debugCandidate[input.component];
   component.version = input.component === "agent" ? tag.replace(/^v/, "") : tag;
@@ -92,6 +128,11 @@ export async function createDebugCandidate(base, input, io) {
   component.releaseUrl = "";
   component[definition.digestField] = digest;
   component[definition.referenceField] = input.overrideRef;
+  if (agentChart) {
+    component.chartVersion = agentChart.tag;
+    component.chartDigest = agentChart.digest;
+    component.chartRef = input.chartRef;
+  }
   debugCandidate.componentChannel = "debug";
   debugCandidate.runContext = {
     ...debugCandidate.runContext,
@@ -101,7 +142,6 @@ export async function createDebugCandidate(base, input, io) {
     resolverControlRef: input.controlRef,
     resolverControlSha: input.controlSha,
     mode: "smoke",
-    includeQuarantined: false,
     debugReason: input.reason,
     releaseCredit: false,
   };
@@ -172,12 +212,33 @@ export function makeDebugIo() {
         await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
     },
+    async readAgentChart(ref) {
+      const directory = await mkdtemp(join(tmpdir(), "inari-debug-agent-chart-"));
+      try {
+        const manifest = JSON.parse(await run("oras", ["manifest", "fetch", ref]));
+        if (!Array.isArray(manifest.layers) || manifest.layers.length !== 1 || !DIGEST.test(manifest.layers[0].digest)) {
+          throw new Error("agent chart must contain exactly one digest-addressed Helm layer");
+        }
+        const repository = ref.slice(0, ref.indexOf("@"));
+        const packagePath = join(directory, "inari-agent-chart.tgz");
+        await run("oras", ["blob", "fetch", `${repository}@${manifest.layers[0].digest}`, "--output", packagePath]);
+        const text = await run("helm", ["show", "chart", packagePath]);
+        const readScalar = (key) => {
+          const match = text.match(new RegExp(`^${key}:\\s*["']?([^\\s"'#]+)`, "m"));
+          if (!match) throw new Error(`agent chart is missing ${key}`);
+          return match[1];
+        };
+        return { version: readScalar("version"), appVersion: readScalar("appVersion") };
+      } finally {
+        await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      }
+    },
   };
 }
 
 function parseArgs(argv) {
   const allowed = new Set([
-    "candidate", "component", "override-ref", "source-sha", "source-tag",
+    "candidate", "component", "override-ref", "chart-ref", "source-sha", "source-tag",
     "control-sha", "control-ref", "event", "workflow-ref", "reason",
     "debug-output", "restore-output",
   ]);
@@ -201,6 +262,7 @@ async function main() {
   const { debugCandidate, restoreCandidate } = await createDebugCandidate(base, {
     component: args.component,
     overrideRef: args["override-ref"],
+    chartRef: args["chart-ref"],
     sourceSha: args["source-sha"],
     sourceTag: args["source-tag"],
     controlSha: args["control-sha"],

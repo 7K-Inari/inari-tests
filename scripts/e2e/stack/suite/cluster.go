@@ -10,14 +10,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kube"
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/poll"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kube"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/poll"
 )
 
 // Cluster phase helpers: registration aftermath — agent connect (cluster
 // state active), ESO-projected OIDC client secret, capability stream,
 // heartbeat freshness. The register/token calls and the agent helm install
-// are provisioning (provide.go) — these are the observations.
+// are established by seed and agent-ensure — these are the observations.
 
 // AssertClusterActive: cluster state advances via the agent gRPC stream
 // (app-level); no k8s condition exists for it.

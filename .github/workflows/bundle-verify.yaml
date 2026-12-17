@@ -6,12 +6,9 @@ on:
       bundle-ref:
         type: string
         required: true
-      channel:
+      tests-ref:
         type: string
-        default: rc
-      smoke:
-        type: boolean
-        default: false
+        default: main
     secrets:
       ARGO_TOKEN:
         required: false
@@ -21,13 +18,11 @@ on:
         description: Full inari-release-bundle commit
         required: true
         type: string
-      channel:
-        type: choice
-        options: [rc, stable]
-        default: rc
-      smoke:
-        type: boolean
-        default: false
+      tests-ref:
+        description: inari-tests revision (tag, branch, or full SHA)
+        required: true
+        type: string
+        default: main
 
 permissions:
   contents: read
@@ -37,9 +32,21 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve one test-control commit
+        id: control
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED: ${{ inputs.tests-ref }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/7K-Inari/inari-tests/commits/$REQUESTED" --jq .sha)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::tests-ref did not resolve to a full commit"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "testControlSha=$sha" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-tests
+          ref: ${{ steps.control.outputs.sha }}
           path: inari-tests
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -62,3 +69,6 @@ jobs:
       - name: External chart tests
         working-directory: ${{ github.workspace }}/inari-tests
         run: make -C "$GITHUB_WORKSPACE/inari-tests" test-charts
+      - name: Retained e2e unit and discovery tests
+        working-directory: ${{ github.workspace }}/inari-tests
+        run: make -C "$GITHUB_WORKSPACE/inari-tests" test-e2e-unit

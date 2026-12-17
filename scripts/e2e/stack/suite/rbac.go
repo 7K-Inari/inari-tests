@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kc"
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kube"
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/poll"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kc"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kube"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/poll"
 )
 
 // RBAC materialization phase helpers (plan §7.1): tenant.created fired the

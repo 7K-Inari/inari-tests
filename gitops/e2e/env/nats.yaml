@@ -1,10 +1,6 @@
-# inari-e2e-nats — JetStream event bus for the e2e environment (wave 1).
-# Permanently 3-node clustered with R=3 streams: standalone→clustered
-# conversion is NOT supported (JetStream never elects a meta leader over a
-# PVC born non-clustered — the 2026-11-07 nightly died on exactly this), and
-# R=1↔R=3 stream flips remap every consumer (the 2026-11-10/11 nightlies
-# then died on corrupt consumer Raft state). The baseline therefore matches
-# the prod topology; non-HA runs trim the app tier, not NATS durability.
+# inari-e2e-nats — single-node JetStream for non-HA persistent smoke.
+# One replica and R=1 streams minimize environment cost and avoid all HA/reset
+# topology transitions. Production durability is not a test prerequisite.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -20,14 +16,12 @@ spec:
     targetRevision: 2.15.2
     helm:
       releaseName: nats
-      # valuesObject, NOT values — ArgoCD never merges the two (see the
-      # server app). Cluster block is CONSTANT (see the header comment).
+      # valuesObject, NOT values — ArgoCD never merges the two (see the server app).
       valuesObject:
         fullnameOverride: nats
         config:
           cluster:
-            enabled: true
-            replicas: 3
+            enabled: false
           jetstream:
             enabled: true
             fileStore:

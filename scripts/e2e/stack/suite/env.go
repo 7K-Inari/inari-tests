@@ -1,9 +1,7 @@
 //go:build e2e
 
-// Package suite holds the golden-path provisioning + assertion helpers the
-// Ginkgo specs (module root, *_test.go) compose into the labeled phases.
-// provide.go, provision.go and seed.go bring the stack up in-process (kind
-// local-dev path); the phases assert against it.
+// Package suite holds the cross-component smoke helpers. The suite attaches
+// to an existing persistent environment; it never creates or converges a cluster.
 package suite
 
 import (
@@ -12,10 +10,10 @@ import (
 	"os"
 	"strings"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/fga"
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/inariapi"
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kc"
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/kube"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/fga"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/inariapi"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kc"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/kube"
 )
 
 // GAP markers ported from golden-path.sh: each names an imperative
@@ -38,7 +36,7 @@ const (
 	GapRBACE2EArgoCD = "rbac-e2e-argocd"
 )
 
-// Handoff is the contract the provisioner (provide.go) writes after
+// Handoff is the contract the seed writes after
 // bring-up; a later suite run attaching via E2E_HANDOFF_PATH consumes it
 // read-only. Field renames must land in both writer and reader. On the live
 // e2e environment the same fields arrive via the e2e-handoff ConfigMap
@@ -65,7 +63,6 @@ type Handoff struct {
 type Env struct {
 	Handoff
 	HA            bool
-	MigrationsDir string // E2E_MIGRATIONS_DIR (HA(c) migration count)
 	// GitURL is the in-cluster git service base (E2E_GIT_URL, e.g.
 	// git://git-service.inari-e2e.svc:9418) — the live-env replacement for
 	// the kind hostPath git root. Empty on the kind path.
@@ -78,18 +75,9 @@ type Env struct {
 	FGA        *fga.Client
 }
 
-// Load resolves the suite environment, in priority order:
-//   - attach (file): E2E_HANDOFF_PATH points at an EXISTING handoff file
-//     (written by an earlier provisioning run) — the suite asserts against
-//     that already-running stack without re-provisioning.
-//   - attach (ConfigMap): E2E_HANDOFF_CONFIGMAP is "namespace/name" of the
-//     e2e-handoff ConfigMap written by the seed step on a persistent e2e
-//     environment (the live-env attach mode; git_host_dir/agent_chart_dir
-//     are kind-era fields and may be absent there).
-//   - provision: otherwise the suite brings the whole stack up in-process
-//     (kind → operators → charts → KC seeding → tenant → agent) via
-//     Provision, writing the handoff to E2E_HANDOFF_PATH when set. This is
-//     the local-dev inner loop; CI attach modes take precedence.
+// Load attaches to an existing environment through E2E_HANDOFF_PATH or
+// E2E_HANDOFF_CONFIGMAP. A missing handoff is a setup error, not a reason to
+// provision a replacement cluster.
 func Load(t TB) *Env {
 	t.Helper()
 	if path := os.Getenv("E2E_HANDOFF_PATH"); path != "" {
@@ -100,7 +88,8 @@ func Load(t TB) *Env {
 	if ref := os.Getenv("E2E_HANDOFF_CONFIGMAP"); ref != "" {
 		return loadHandoffConfigMap(t, ref)
 	}
-	return Provision(t)
+	t.Fatal("no usable handoff: set E2E_HANDOFF_PATH or E2E_HANDOFF_CONFIGMAP; the suite never provisions clusters")
+	return nil
 }
 
 // loadHandoffFile attaches to a previously provisioned stack (read-only).
@@ -208,7 +197,6 @@ func newEnv(h Handoff) *Env {
 	e := &Env{
 		Handoff:       h,
 		HA:            haEnabled(),
-		MigrationsDir: migrationsDir(),
 		GitURL:        strings.TrimRight(os.Getenv("E2E_GIT_URL"), "/"),
 	}
 	e.KC = &kc.Client{NS: h.Namespace, Toolbox: h.Toolbox}
@@ -218,22 +206,4 @@ func newEnv(h Handoff) *Env {
 		Token: e.KC.UserToken,
 	}
 	return e
-}
-
-// migrationsDir resolves the inari-server migrations mount for the HA(c)
-// migration-count check: E2E_MIGRATIONS_DIR (env contract §3.2) with
-// SERVER_MIGRATIONS_DIR kept as the legacy alias until CI switches over.
-func migrationsDir() string {
-	if dir := os.Getenv("E2E_MIGRATIONS_DIR"); dir != "" {
-		return dir
-	}
-	return os.Getenv("SERVER_MIGRATIONS_DIR")
-}
-
-// RequireHAMigrations fails fast when the HA leg lacks the migrations dir.
-func (e *Env) RequireHAMigrations(t TB) {
-	t.Helper()
-	if e.HA && e.MigrationsDir == "" {
-		t.Fatal("E2E_HA=1 requires E2E_MIGRATIONS_DIR pointing at inari-server's internal/db/migrations")
-	}
 }

@@ -7,7 +7,7 @@ package suite
 import (
 	"testing"
 
-	"7k-inari/inari-release-bundle/scripts/e2e/stack/internal/inariapi"
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/inariapi"
 )
 
 func TestFindPolicyIDByName(t *testing.T) {

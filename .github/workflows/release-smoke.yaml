@@ -14,6 +14,10 @@ on:
         type: string
         required: true
         description: Full inari-release-bundle Release PR head commit
+      tests-ref:
+        type: string
+        required: true
+        description: Full inari-tests commit used by the resolver and Argo
       run-integration:
         type: boolean
         default: true
@@ -67,7 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-tests
-          ref: main
+          ref: ${{ inputs.tests-ref }}
           path: test-control
       - name: Install argo CLI for PR supersession
         if: github.event_name == 'pull_request'
@@ -105,6 +109,7 @@ jobs:
         env:
           CHANNEL: ${{ inputs.channel }}
           BUNDLE_REF: ${{ inputs.bundle-ref }}
+          TESTS_REF: ${{ inputs.tests-ref }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_PR_NUMBER: ${{ github.event.pull_request.number || '' }}
         run: |
@@ -114,6 +119,7 @@ jobs:
             --channel "$CHANNEL" \
             --bundle-root "$GITHUB_WORKSPACE" \
             --bundle-ref "$BUNDLE_REF" \
+            --tests-ref "$TESTS_REF" \
             --output candidate.json \
             --summary candidate.md
           cat candidate.md >> "$GITHUB_STEP_SUMMARY"
@@ -189,7 +195,7 @@ jobs:
       CANDIDATE_MARKDOWN: ${{ needs.resolve.outputs.candidate-markdown }}
       CANDIDATE_ID: ${{ needs.resolve.outputs.candidate-id }}
       BUNDLE_SHA: ${{ needs.resolve.outputs.bundle-sha }}
-      TESTS_REF: main
+      TESTS_REF: ${{ inputs.tests-ref }}
       SERVER_VERSION: ${{ needs.resolve.outputs.server-version }}
       SERVER_SHA: ${{ needs.resolve.outputs.server-sha }}
       SERVER_TAG: ${{ needs.resolve.outputs.server-tag }}
@@ -215,12 +221,6 @@ jobs:
       CONTRACT_OPENAPI_DIGEST: ${{ needs.resolve.outputs.contract-openapi-digest }}
       CONTRACT_OPENAPI_IMAGE_TAG: ${{ needs.resolve.outputs.contract-openapi-image-tag }}
     steps:
-      - name: Checkout diagnostics control
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: 7K-Inari/inari-tests
-          ref: main
-          path: control-diagnostics
       - name: Install argo CLI
         run: |
           curl -sfL -o argo.gz https://github.com/argoproj/argo-workflows/releases/download/v4.1.6/argo-linux-amd64.gz
@@ -280,8 +280,7 @@ jobs:
             -p "console-src-tag=$CONSOLE_TAG"
             -p "console-image-digest=$CONSOLE_DIGEST"
             -p "console-image-tag=$CONSOLE_IMAGE_TAG"
-            -p "cosign-verify=true"
-            -p "include-quarantined=false")
+            -p "cosign-verify=true")
           if [ -n "$PR" ]; then
             short_id=${CANDIDATE_ID#sha256:}
             args+=(--labels "e2e.inari.io/pr=$PR,e2e.inari.io/candidate=${short_id:0:20},e2e.inari.io/head=$BUNDLE_SHA")
@@ -321,58 +320,6 @@ jobs:
           done
           argo get -n inari-e2e "$WF" 2>/dev/null | tail -30 || true
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
-      - name: Collect bounded Argo diagnostics
-        id: diagnostics
-        if: always() && steps.submit.outputs.wf-name != ''
-        continue-on-error: true
-        env:
-          WF: ${{ steps.submit.outputs.wf-name }}
-          DIAG_ROOT: argo-diagnostics
-        run: |
-          set -uo pipefail
-          mkdir -p "$DIAG_ROOT"
-          if ! argo get -n inari-e2e "$WF" -o json > "$RUNNER_TEMP/argo-workflow.json" 2> "$DIAG_ROOT/workflow-get.stderr.log"; then
-            exit 1
-          fi
-          python3 control-diagnostics/scripts/e2e/extract_argo_diagnostics.py \
-            --input "$RUNNER_TEMP/argo-workflow.json" \
-            --output "$DIAG_ROOT/workflow-reduced.json"
-          jq -e '.diagnosticsSummary != null' "$DIAG_ROOT/workflow-reduced.json" >/dev/null
-      - name: Sanitize Argo diagnostics
-        id: sanitize
-        if: always() && steps.submit.outputs.wf-name != ''
-        continue-on-error: true
-        env:
-          DIAG_ROOT: argo-diagnostics
-          SANITIZED_ROOT: argo-diagnostics-sanitized
-        run: |
-          set -uo pipefail
-          umask 077
-          rm -rf "$SANITIZED_ROOT"
-          mkdir -p "$SANITIZED_ROOT"
-          python3 control-diagnostics/scripts/e2e/sanitize_diagnostics.py --input "$DIAG_ROOT" --output "$SANITIZED_ROOT"
-      - name: Upload sanitized Argo diagnostics
-        id: upload-diagnostics
-        if: always() && steps.submit.outputs.wf-name != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: argo-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: argo-diagnostics-sanitized/
-          retention-days: 14
-          if-no-files-found: error
-      - name: Report Argo diagnostics status
-        if: always() && steps.submit.outputs.wf-name != ''
-        env:
-          COLLECTION_RESULT: ${{ steps.diagnostics.outcome }}
-          SANITIZE_RESULT: ${{ steps.sanitize.outcome }}
-          UPLOAD_RESULT: ${{ steps.upload-diagnostics.outcome }}
-        run: |
-          echo "diagnostics outcomes: collection=$COLLECTION_RESULT sanitize=$SANITIZE_RESULT upload=$UPLOAD_RESULT"
-          if [ "$COLLECTION_RESULT" != success ] || [ "$SANITIZE_RESULT" != success ] || [ "$UPLOAD_RESULT" != success ]; then
-            echo "::warning::Diagnostics degraded (non-gating); only sanitized bounded summaries are eligible for upload"
-          fi
-          exit 0
       - name: Candidate gate result
         if: always() && steps.submit.outputs.wf-name != ''
         env:
@@ -391,7 +338,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 7K-Inari/inari-tests
-          ref: main
+          ref: ${{ inputs.tests-ref }}
           path: test-control
       - name: Write immutable candidate result
         env:
@@ -412,7 +359,7 @@ jobs:
           fi
           RESULT_CONCLUSION=$conclusion RESULT_INTEGRATION=$integration \
             test-control/scripts/release-resolve.sh result --candidate candidate.json --output candidate-result.json
-          jq -r '"### Release validation result", "", "- Conclusion: **\(.conclusion)**", "- Candidate ID: `\(.candidateId)`", "- Head SHA: `\(.headSha)`", "- Argo workflow: `\(.argo.name)`", "- Argo UID: `\(.argo.uid)`", "- S3 prefix: `\(.argo.s3Prefix)`"' \
+          jq -r '"### Release validation result", "", "- Conclusion: **\(.conclusion)**", "- Candidate ID: `\(.candidateId)`", "- Head SHA: `\(.headSha)`", "- Test control: `\(.testControl.sourceSha)`", "- Argo workflow: `\(.argo.name)`", "- Argo UID: `\(.argo.uid)`", "- S3 prefix: `\(.argo.s3Prefix)`"' \
             candidate-result.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
