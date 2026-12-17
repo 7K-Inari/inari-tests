@@ -119,10 +119,20 @@ for path in \
   scripts/e2e/ui/quarantine-issues.mjs \
   scripts/e2e/stack/internal/kind \
   scripts/e2e/stack/suite/provision.go \
-  gitops/e2e/chainsaw-hooks \
   gitops/e2e/argo-workflows/chaos-rbac.yaml \
   gitops/e2e/argo-workflows/workflowtemplate-e2e-nightly-reset.yaml; do
   [ ! -e "$ROOT/$path" ] || fail "deferred or duplicate central asset remains: $path"
 done
+
+# The live multi-source server Application cannot shrink its retired second
+# source in place. An empty directory keeps that source renderable, but any
+# real Chainsaw asset would recreate the deferred framework and must fail.
+shim="$ROOT/gitops/e2e/chainsaw-hooks"
+if [ -e "$shim" ]; then
+  [ -d "$shim" ] || fail "Chainsaw compatibility shim must be a directory"
+  entries=$(find "$shim" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+  [ "$entries" = ".gitkeep" ] || fail "Chainsaw compatibility shim contains retired assets: $entries"
+  [ ! -s "$shim/.gitkeep" ] || fail "Chainsaw compatibility .gitkeep must be empty"
+fi
 
 printf 'PASS: split parity tests\n'

@@ -630,6 +630,10 @@ spec:
                 annotations: {"external-dns.kubernetes.io/cloudflare-proxied": "false"}
               },
               extraEnv: [
+                # Test-only rollout nonce: after NATS is Healthy, ArgoCD applies
+                # this run-specific pod template so a same-version retry drops
+                # any exhausted NATS client without changing the exact image.
+                {name: "INARI_E2E_WORKFLOW_UID", value: "{{workflow.uid}}"},
                 {name: "INARI_AGENT_GATEWAY_ADDRESS", value: "https://inari-e2e-gw.7kgroup.org"},
                 {name: "INARI_AGENT_IMAGE_REPO", value: "ghcr.io/7k-inari/inari-agent"},
                 {name: "INARI_GIT_PROVIDER", value: "local"},
@@ -772,23 +776,27 @@ spec:
             return 1
           }
 
+          # Converge the persisted event bus before touching the server. The
+          # run UID in SERVER_VALUES then produces exactly one GitOps rollout
+          # with a fresh NATS connection, even when the candidate is unchanged.
+          echo "== patching inari-e2e-nats (ha=$HA)"
+          patch_app inari-e2e-nats "/spec/source" "spec.source" "$NATS_VALUES" "-"
+          sync_app inari-e2e-nats
+          echo "== waiting for the event bus"
+          wait_app inari-e2e-nats
+
           echo "== [$STAGE] patching inari-e2e-server (ref=$SERVER_REF, image=$SERVER_IMAGE, ha=$HA)"
           patch_app inari-e2e-server "/spec/sources/0" "spec.sources[0]" "$SERVER_VALUES" "$SERVER_REF"
 
           echo "== [$STAGE] patching inari-e2e-console (ref=$CONSOLE_REF, bundle=$CONSOLE_IMAGE)"
           patch_app inari-e2e-console "/spec/source" "spec.source" "$CONSOLE_VALUES" "$CONSOLE_REF"
 
-          echo "== patching inari-e2e-nats (ha=$HA)"
-          patch_app inari-e2e-nats "/spec/source" "spec.source" "$NATS_VALUES" "-"
-
           sync_app inari-e2e-server
           sync_app inari-e2e-console
-          sync_app inari-e2e-nats
 
           echo "== waiting for candidate apps"
           wait_app inari-e2e-server
           wait_app inari-e2e-console
-          wait_app inari-e2e-nats
 
           if [ "$STAGE" = candidate ] && [ -n "$SERVER_DIGEST" ]; then
             echo "== verifying live server image digest"
@@ -1316,11 +1324,11 @@ spec:
         tasks:
           - name: resolve-restore
             template: resolve-restore
-            when: "{{workflow.parameters.restore-candidate-json}}"
+            when: "{{=workflow.parameters['restore-candidate-json'] != ''}}"
           - name: restore-env
             template: env-prep
             depends: resolve-restore
-            when: "{{workflow.parameters.restore-candidate-json}}"
+            when: "{{=workflow.parameters['restore-candidate-json'] != ''}}"
             arguments:
               parameters:
                 - name: stage
@@ -1346,7 +1354,7 @@ spec:
           - name: restore-agent
             template: agent-ensure
             depends: restore-env
-            when: "{{workflow.parameters.restore-candidate-json}}"
+            when: "{{=workflow.parameters['restore-candidate-json'] != ''}}"
             arguments:
               parameters:
                 - name: agent-image

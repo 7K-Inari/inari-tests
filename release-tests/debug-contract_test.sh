@@ -38,5 +38,13 @@ assert_contains "$ARGO" 'onExit: recovery' "debug restoration must run inside th
 assert_contains "$ARGO" '- name: resolve-restore' "Argo must validate the immutable restore candidate"
 assert_contains "$ARGO" '- name: restore-env' "Argo must redeploy the base server and console"
 assert_contains "$ARGO" '- name: restore-agent' "Argo must redeploy the base agent chart and image"
+assert_contains "$ARGO" "workflow.parameters['restore-candidate-json'] != ''" "empty restore state must use a typed Argo expression"
+assert_not_contains "$ARGO" 'when: "{{workflow.parameters.restore-candidate-json}}"' "an empty string must not evaluate as an enabled recovery task"
+assert_contains "$ARGO" '{name: "INARI_E2E_WORKFLOW_UID", value: "{{workflow.uid}}"}' "each run must refresh a same-version server's exhausted NATS connection through GitOps"
+assert_not_contains "$ARGO" 'rollout restart deployment/inari-server' "env-prep must not mutate the Deployment outside ArgoCD"
+nats_line=$(grep -n 'wait_app inari-e2e-nats' "$ARGO" | head -1 | cut -d: -f1)
+server_line=$(grep -n 'patch_app inari-e2e-server' "$ARGO" | head -1 | cut -d: -f1)
+[ -n "$nats_line" ] && [ -n "$server_line" ] && [ "$server_line" -gt "$nats_line" ] \
+  || fail "the server Application must not be patched until NATS is Healthy"
 
 printf 'PASS: diagnostic override contracts\n'
