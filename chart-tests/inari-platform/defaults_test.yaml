@@ -3,6 +3,7 @@ templates:
   - postgres/cluster.yaml
   - postgres/secrets.yaml
   - keycloak/keycloak.yaml
+  - keycloak/theme-configmap.yaml
   - keycloak/realmimport-inari.yaml
   - keycloak/admin-secret.yaml
   - keycloak/realm-verify-job.yaml
