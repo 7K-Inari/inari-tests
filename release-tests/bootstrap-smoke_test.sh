@@ -30,7 +30,13 @@ case "$*" in
   "get pod nats-0 -o jsonpath={.status.podIP}") printf '10.0.0.10\n'; exit 0 ;;
   "get configmap inari-agent-compat -o jsonpath={.data.supportedRange}") printf '>=0.7.0 <0.8.0'; exit 0 ;;
   "get configmap inari-agent-compat -o jsonpath={.data.recommended}") printf '0.7.0'; exit 0 ;;
+  "get configmap platform-config-inari-platform-login-theme -o jsonpath={.data.theme\.properties}") printf 'parent=keycloak.v2\n'; exit 0 ;;
+  "get statefulset keycloak -o jsonpath="*) printf '/opt/keycloak/themes/inari'; exit 0 ;;
   "wait --for=condition="*) exit 0 ;;
+  "run inari-verify-theme-"*"/protocol/openid-connect/auth"*)
+    printf '<link href="/resources/test/login/inari/css/inari.css" rel="stylesheet" />\n'
+    exit 0 ;;
+  "run inari-verify-theme-css-"*) exit 0 ;;
   "run "*) exit 0 ;;
   "exec -i postgresql-1 -c postgres -- psql -U postgres -Atc SELECT datname"*)
     if [ "${FAKE_DATABASES:-good}" = bad ]; then printf 'inari\n'; else printf 'inari\nkeycloak\nopenfga\n'; fi
@@ -53,6 +59,10 @@ assert_log 'rollout status deployment/openfga'
 assert_log 'SELECT datname FROM pg_database'
 assert_log 'http://10.0.0.10:8222/jsz'
 assert_log 'http://keycloak-service:8080/realms/inari'
+assert_log 'get configmap platform-config-inari-platform-login-theme'
+assert_log 'get statefulset keycloak -o jsonpath='
+assert_log 'client_id=inari-ui'
+assert_log '/resources/test/login/inari/css/inari.css'
 assert_log 'http://openfga:8080/healthz'
 assert_log "SELECT count(*) FROM realm WHERE name='inari'"
 assert_log "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
