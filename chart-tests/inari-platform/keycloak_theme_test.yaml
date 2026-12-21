@@ -1,0 +1,121 @@
+suite: Inari Keycloak login theme
+templates:
+  - keycloak/keycloak.yaml
+  - keycloak/realmimport-inari.yaml
+  - keycloak/client-setup-job.yaml
+  - keycloak/realm-verify-job.yaml
+tests:
+  - it: mounts the packaged Inari theme before the realm is configured
+    template: keycloak/keycloak.yaml
+    asserts:
+      - exists:
+          path: spec.unsupported.podTemplate.metadata.annotations["inari.io/login-theme-revision"]
+      - contains:
+          path: spec.unsupported.podTemplate.spec.volumes
+          content:
+            name: inari-login-theme
+            configMap:
+              name: RELEASE-NAME-inari-platform-login-theme
+      - contains:
+          path: spec.unsupported.podTemplate.spec.containers[0].volumeMounts
+          content:
+            name: inari-login-theme
+            mountPath: /opt/keycloak/themes/inari
+            readOnly: true
+
+  - it: removes the theme pod customization when the theme is disabled
+    template: keycloak/keycloak.yaml
+    set:
+      keycloak.theme.enabled: false
+    asserts:
+      - notExists:
+          path: spec.unsupported
+
+  - it: selects the Inari theme for a new bundled realm
+    template: keycloak/realmimport-inari.yaml
+    asserts:
+      - equal:
+          path: spec.realm.loginTheme
+          value: inari
+
+  - it: restores the stock v2 theme for a bundled realm when disabled
+    template: keycloak/realmimport-inari.yaml
+    set:
+      keycloak.theme.enabled: false
+    asserts:
+      - equal:
+          path: spec.realm.loginTheme
+          value: keycloak.v2
+
+  - it: does not select a theme for an externally managed realm
+    template: keycloak/realmimport-inari.yaml
+    set:
+      keycloak.enabled: false
+      keycloak.external.baseUrl: http://keycloak-service.keycloak.svc:8080
+      keycloak.external.issuerUrl: https://auth.example.org
+      keycloak.external.adminSecret.name: inari-keycloak-admin
+      keycloak.external.importInto.name: keycloak
+      keycloak.external.importInto.namespace: keycloak
+    asserts:
+      - notExists:
+          path: spec.realm.loginTheme
+
+  - it: converges an existing bundled realm without enabling full realm sync
+    template: keycloak/client-setup-job.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_LOGIN_THEME
+            value: inari
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '-X PUT'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'loginTheme.*KC_LOGIN_THEME'
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-weight"]
+          value: "6"
+
+  - it: converges back to the stock v2 theme when disabled
+    template: keycloak/client-setup-job.yaml
+    set:
+      keycloak.theme.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_LOGIN_THEME
+            value: keycloak.v2
+
+  - it: verifies the selected theme through the Admin API
+    template: keycloak/realm-verify-job.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_LOGIN_THEME
+            value: inari
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'loginTheme.*KC_LOGIN_THEME|KC_LOGIN_THEME.*loginTheme'
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-weight"]
+          value: "8"
+
+  - it: keeps external Keycloak verification read-only
+    template: keycloak/realm-verify-job.yaml
+    set:
+      keycloak.enabled: false
+      keycloak.external.baseUrl: http://keycloak-service.keycloak.svc:8080
+      keycloak.external.issuerUrl: https://auth.example.org
+      keycloak.external.adminSecret.name: vault-keycloak-admin
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_LOGIN_THEME
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '-X PUT'
