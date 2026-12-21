@@ -11,7 +11,7 @@
     "test:helpers": "node --test --experimental-strip-types helpers/env.test.ts"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.13.0",
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1",
     "@types/node": "^26.0.0",
     "typescript": "^7.0.0"
