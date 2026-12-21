@@ -142,6 +142,12 @@ tests:
           path: data["theme.properties"]
           pattern: 'kcHtmlClass=login-pf project-inari'
       - matchRegex:
+          path: data["theme.properties"]
+          pattern: 'scripts=js/inari.js'
+      - matchRegex:
+          path: data["inari.js"]
+          pattern: 'aria-labelledby'
+      - matchRegex:
           path: data["ds-tokens.css"]
           pattern: '--inari-500:#ee560d'
       - matchRegex:
@@ -184,6 +190,11 @@ tests:
           content:
             key: icon-inari.svg
             path: login/resources/img/icon-inari.svg
+      - contains:
+          path: spec.unsupported.podTemplate.spec.volumes[0].configMap.items
+          content:
+            key: inari.js
+            path: login/resources/js/inari.js
 
   - it: renders no theme ConfigMap when the theme is disabled
     template: keycloak/theme-configmap.yaml

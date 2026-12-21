@@ -60,6 +60,12 @@ test("Inari theme preserves the Keycloak login flow @p0 @smoke", async ({ page }
 
   await login.usernameInput.focus();
   await expect(login.usernameInput).toBeFocused();
+  const focusBorder = await login.usernameInput.evaluate((input) => {
+    const control = input.closest(".pf-v5-c-form-control");
+    if (!control) throw new Error("username input is missing its form-control wrapper");
+    return getComputedStyle(control, "::after").borderBottomColor;
+  });
+  expect(focusBorder).toBe("rgb(238, 86, 13)");
   await expectAccessible(page);
   testInfo.attach("login-desktop-1440", {
     body: await page.screenshot({ fullPage: true }),
