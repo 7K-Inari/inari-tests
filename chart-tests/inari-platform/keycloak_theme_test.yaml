@@ -1,6 +1,7 @@
 suite: Inari Keycloak login theme
 templates:
   - keycloak/keycloak.yaml
+  - keycloak/theme-configmap.yaml
   - keycloak/realmimport-inari.yaml
   - keycloak/client-setup-job.yaml
   - keycloak/realm-verify-job.yaml
@@ -10,12 +11,12 @@ tests:
     asserts:
       - exists:
           path: spec.unsupported.podTemplate.metadata.annotations["inari.io/login-theme-revision"]
-      - contains:
-          path: spec.unsupported.podTemplate.spec.volumes
-          content:
-            name: inari-login-theme
-            configMap:
-              name: RELEASE-NAME-inari-platform-login-theme
+      - equal:
+          path: spec.unsupported.podTemplate.spec.volumes[0].name
+          value: inari-login-theme
+      - equal:
+          path: spec.unsupported.podTemplate.spec.volumes[0].configMap.name
+          value: RELEASE-NAME-inari-platform-login-theme
       - contains:
           path: spec.unsupported.podTemplate.spec.containers[0].volumeMounts
           content:
@@ -119,3 +120,86 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: '-X PUT'
+
+  - it: packages the Inari child theme and all browser assets
+    template: keycloak/theme-configmap.yaml
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-inari-platform-login-theme
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: "0"
+      - matchRegex:
+          path: data["theme.properties"]
+          pattern: 'parent=keycloak.v2'
+      - matchRegex:
+          path: data["theme.properties"]
+          pattern: 'styles=css/styles.css css/ds-tokens.css css/ds-projects.css css/inari.css'
+      - matchRegex:
+          path: data["theme.properties"]
+          pattern: 'kcHtmlClass=login-pf project-inari'
+      - matchRegex:
+          path: data["ds-tokens.css"]
+          pattern: '--inari-500:#ee560d'
+      - matchRegex:
+          path: data["ds-projects.css"]
+          pattern: '.project-inari'
+      - matchRegex:
+          path: data["inari.css"]
+          pattern: '@font-face'
+      - matchRegex:
+          path: data["inari.css"]
+          pattern: 'max-width: 639px'
+      - matchRegex:
+          path: data["icon-inari.svg"]
+          pattern: '<svg'
+      - exists:
+          path: binaryData["Geist-Variable.woff2"]
+      - exists:
+          path: binaryData["GeistMono-Variable.woff2"]
+
+  - it: maps flat ConfigMap keys into the Keycloak theme directory layout
+    template: keycloak/keycloak.yaml
+    asserts:
+      - contains:
+          path: spec.unsupported.podTemplate.spec.volumes[0].configMap.items
+          content:
+            key: theme.properties
+            path: login/theme.properties
+      - contains:
+          path: spec.unsupported.podTemplate.spec.volumes[0].configMap.items
+          content:
+            key: inari.css
+            path: login/resources/css/inari.css
+      - contains:
+          path: spec.unsupported.podTemplate.spec.volumes[0].configMap.items
+          content:
+            key: Geist-Variable.woff2
+            path: login/resources/fonts/Geist-Variable.woff2
+      - contains:
+          path: spec.unsupported.podTemplate.spec.volumes[0].configMap.items
+          content:
+            key: icon-inari.svg
+            path: login/resources/img/icon-inari.svg
+
+  - it: renders no theme ConfigMap when the theme is disabled
+    template: keycloak/theme-configmap.yaml
+    set:
+      keycloak.theme.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no theme ConfigMap for external Keycloak
+    template: keycloak/theme-configmap.yaml
+    set:
+      keycloak.enabled: false
+      keycloak.external.baseUrl: http://keycloak-service.keycloak.svc:8080
+      keycloak.external.issuerUrl: https://auth.example.org
+      keycloak.external.adminSecret.name: vault-keycloak-admin
+    asserts:
+      - hasDocuments:
+          count: 0
