@@ -71,6 +71,8 @@ case "$*" in
       valid) printf '{"stores":[{"name":"inari"}]}\n' ;;
       missing) printf '{"stores":[{"name":"other"}]}\n' ;;
       malformed) printf '{"stores":[' ;;
+      empty) : ;;
+      whitespace) printf ' \t\n' ;;
       *) exit 99 ;;
     esac
     exit 0 ;;
@@ -161,6 +163,40 @@ set -e
 [ "$status" -ne 0 ] || fail "operations Job exec failure did not fail the smoke gate"
 grep -Fq "OpenFGA store 'inari' missing after restore" "$WORK/exec-failure.output" || fail "operations Job exec failure returned the wrong error"
 assert_log 'delete job verify-openfga-'
+
+reset_ops_scenario empty-store-response
+set +e
+(
+  export FAKE_OPENFGA_RESPONSE=empty
+  verify_stack dr
+) >"$WORK/empty-store-response.output" 2>&1
+status=$?
+set -e
+[ "$status" -ne 0 ] || fail "empty OpenFGA response did not fail the smoke gate"
+grep -Fq "OpenFGA store 'inari' missing after restore" "$WORK/empty-store-response.output" || fail "empty OpenFGA response returned the wrong error"
+assert_log 'apply -f '
+assert_log 'get pod -l job-name=verify-openfga-'
+assert_log 'wait --for=condition=Ready pod/openfga-operations-pod --timeout=120s'
+assert_log 'exec openfga-operations-pod -- /bin/sh -c curl -fsS --max-time 20 http://openfga:8080/stores'
+assert_log 'delete job verify-openfga-'
+assert_log ' --wait=false'
+
+reset_ops_scenario whitespace-store-response
+set +e
+(
+  export FAKE_OPENFGA_RESPONSE=whitespace
+  verify_stack dr
+) >"$WORK/whitespace-store-response.output" 2>&1
+status=$?
+set -e
+[ "$status" -ne 0 ] || fail "whitespace OpenFGA response did not fail the smoke gate"
+grep -Fq "OpenFGA store 'inari' missing after restore" "$WORK/whitespace-store-response.output" || fail "whitespace OpenFGA response returned the wrong error"
+assert_log 'apply -f '
+assert_log 'get pod -l job-name=verify-openfga-'
+assert_log 'wait --for=condition=Ready pod/openfga-operations-pod --timeout=120s'
+assert_log 'exec openfga-operations-pod -- /bin/sh -c curl -fsS --max-time 20 http://openfga:8080/stores'
+assert_log 'delete job verify-openfga-'
+assert_log ' --wait=false'
 
 reset_ops_scenario missing-store
 set +e
