@@ -8,8 +8,6 @@ templates:
   - httproute.yaml
   - httproute-kubeproxy.yaml
   - pdb.yaml
-  - charts/nats/templates/stateful-set.yaml
-  - charts/nats/templates/nats-box/deployment.yaml
 tests:
   - it: renders Deployment, Service and ServiceAccount by default
     asserts:
@@ -507,43 +505,141 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: cache.backend=redis requires redis.enabled=true (subchart) or redis.url (external Redis)
-  - it: renders the subchart NATS URL and single-replica stream by default
+  - it: renders PostgreSQL outbox worker defaults without NATS configuration
     template: deployment.yaml
     asserts:
       - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_POLL_INTERVAL
+            value: 1s
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_WORKER_BATCH
+            value: "32"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_CLAIM_LEASE
+            value: 30s
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_LISTENER_ENABLED
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETRY_MIN
+            value: 1s
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETRY_MAX
+            value: 30s
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_REPLAY_BATCH
+            value: "100"
+      - notContains:
           path: spec.template.spec.containers[0].env
           content:
             name: INARI_NATS_URL
-            value: nats://RELEASE-NAME-inari-server-nats:4222
-      - contains:
+      - notContains:
           path: spec.template.spec.containers[0].env
           content:
             name: INARI_NATS_STREAM_REPLICAS
-            value: "1"
-  - it: honors an external NATS URL with matching stream replicas
+  - it: honors PostgreSQL outbox worker and replay overrides
     template: deployment.yaml
     set:
-      nats.enabled: false
-      nats.url: nats://nats:4222
-      nats.streamReplicas: 3
+      outbox.pollInterval: 250ms
+      outbox.workerBatch: 12
+      outbox.claimLease: 45s
+      outbox.listenerEnabled: false
+      outbox.retryMin: 2s
+      outbox.retryMax: 2m
+      outbox.replayBatch: 25
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: INARI_NATS_URL
-            value: nats://nats:4222
+            name: INARI_OUTBOX_POLL_INTERVAL
+            value: 250ms
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: INARI_NATS_STREAM_REPLICAS
-            value: "3"
-  - it: fails when nats.enabled=false without an external URL
+            name: INARI_OUTBOX_WORKER_BATCH
+            value: "12"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_CLAIM_LEASE
+            value: 45s
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_LISTENER_ENABLED
+            value: "false"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETRY_MIN
+            value: 2s
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETRY_MAX
+            value: 2m
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_REPLAY_BATCH
+            value: "25"
+  - it: renders PostgreSQL outbox retention and audit policy defaults
     template: deployment.yaml
-    set:
-      nats.enabled: false
     asserts:
-      - failedTemplate:
-          errorMessage: nats.enabled=false requires nats.url (external NATS); the server refuses to boot without JetStream (ADR-0014)
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_ENABLED
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_AGE
+            value: 720h
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_INTERVAL
+            value: 15m
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_BATCH
+            value: "500"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_MAX_BATCHES
+            value: "4"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_NOTIFICATION_RETENTION_AGE
+            value: 720h
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_AUDIT_HOT_RETENTION_AGE
+            value: 720h
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_AUDIT_ARCHIVE_RETENTION_AGE
+            value: 2160h
   - it: renders the kubeproxy Deployment by default, pinned to one replica
     template: deployment-kubeproxy.yaml
     asserts:
@@ -721,41 +817,66 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].securityContext.capabilities.drop
           value: ["ALL"]
-  - it: hardens NATS and its reloader without an unhardened utility pod
-    template: charts/nats/templates/stateful-set.yaml
+  - it: honors PostgreSQL outbox retention and audit policy overrides
+    template: deployment.yaml
+    set:
+      outbox.retention.enabled: true
+      outbox.retention.age: 336h
+      outbox.retention.notificationAge: 240h
+      outbox.retention.auditHotAge: 336h
+      outbox.retention.auditArchiveAge: 672h
+      outbox.retention.interval: 10m
+      outbox.retention.batch: 50
+      outbox.retention.maxBatches: 2
     asserts:
-      - equal:
-          path: spec.template.spec.securityContext.runAsNonRoot
-          value: true
-      - equal:
-          path: spec.template.spec.securityContext.runAsUser
-          value: 10001
-      - equal:
-          path: spec.template.spec.securityContext.fsGroup
-          value: 10001
-      - equal:
-          path: spec.template.spec.securityContext.seccompProfile.type
-          value: RuntimeDefault
-      - equal:
-          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
-          value: false
-      - equal:
-          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
-          value: true
-      - equal:
-          path: spec.template.spec.containers[0].securityContext.capabilities.drop
-          value: ["ALL"]
-      - equal:
-          path: spec.template.spec.containers[1].securityContext.allowPrivilegeEscalation
-          value: false
-      - equal:
-          path: spec.template.spec.containers[1].securityContext.readOnlyRootFilesystem
-          value: true
-      - equal:
-          path: spec.template.spec.containers[1].securityContext.capabilities.drop
-          value: ["ALL"]
-  - it: disables the unhardened NATS utility pod by default
-    template: charts/nats/templates/nats-box/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_ENABLED
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_AGE
+            value: 336h
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_INTERVAL
+            value: 10m
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_BATCH
+            value: "50"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_OUTBOX_RETENTION_MAX_BATCHES
+            value: "2"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_NOTIFICATION_RETENTION_AGE
+            value: 240h
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_AUDIT_HOT_RETENTION_AGE
+            value: 336h
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_AUDIT_ARCHIVE_RETENTION_AGE
+            value: 672h
+  - it: renders the kubeproxy Deployment without NATS configuration
+    template: deployment-kubeproxy.yaml
     asserts:
-      - hasDocuments:
-          count: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_NATS_URL
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INARI_NATS_STREAM_REPLICAS
