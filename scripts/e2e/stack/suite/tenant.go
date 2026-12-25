@@ -37,8 +37,7 @@ func AssertFGASingleStore(t TB, e *Env) {
 // exists for it); /me/permissions must then reflect the tuple.
 func AssertOrgCreatorSync(t TB, e *Env) {
 	t.Helper()
-	storeID, err := e.FGA.StoreID()
-	require.NoError(t, err, "resolving the OpenFGA store")
+	storeID := resolveOpenFGAStoreID(t, 90*time.Second, 5*time.Second, e.FGA.StoreID)
 
 	poll.Eventually(t, 90*time.Second, 5*time.Second, func() (bool, error) {
 		ok, err := e.FGA.Check(storeID, "user:"+e.KCUID, "org_creator", "platform:inari")
@@ -59,8 +58,7 @@ func AssertOrgCreatorSync(t TB, e *Env) {
 // team→org role tuples asynchronously.
 func AssertTenantMembership(t TB, e *Env) {
 	t.Helper()
-	storeID, err := e.FGA.StoreID()
-	require.NoError(t, err, "resolving the OpenFGA store")
+	storeID := resolveOpenFGAStoreID(t, 90*time.Second, 5*time.Second, e.FGA.StoreID)
 
 	poll.Eventually(t, 90*time.Second, 5*time.Second, func() (bool, error) {
 		ok, err := e.FGA.Check(storeID, "user:"+e.KCUID, "tenant_admin", "organization:"+e.OrgKCID)
