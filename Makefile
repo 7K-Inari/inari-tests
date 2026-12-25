@@ -23,6 +23,7 @@ test-release-helpers:
 	node --test release-tests/debug-component.test.mjs
 	./release-tests/chart-runner_test.sh
 	./release-tests/verify-contract_test.sh
+	./release-tests/runtime-pins_test.sh
 
 test-charts:
 	./scripts/run-chart-tests.sh --bundle-dir "$(BUNDLE_DIR)" --test-dir "$(CURDIR)/chart-tests"
