@@ -872,7 +872,7 @@ spec:
             - name: tests
               mountPath: /tests
       script:
-        image: golang:1.26.3-bookworm
+        image: golang:1.26.10-bookworm
         command: [sh]
         envFrom:
           - configMapRef:
@@ -1141,7 +1141,7 @@ spec:
             - name: srv
               mountPath: /srv
       script:
-        image: golang:1.26.3-bookworm
+        image: golang:1.26.10-bookworm
         command: [sh]
         envFrom:
           - configMapRef:
@@ -1230,7 +1230,7 @@ spec:
             - name: tests
               mountPath: /tests
       script:
-        image: mcr.microsoft.com/playwright:v1.64.1-noble
+        image: mcr.microsoft.com/playwright:v1.66.1-noble
         command: [sh]
         envFrom:
           - configMapRef:
