@@ -16,7 +16,7 @@ import (
 // Tenant phase helpers (golden path): the script created the tenant during
 // provisioning; these are the observations that prove the wiring — platform
 // group sync → org_creator tuple, /me/permissions, creator auto-membership
-// via outbox, outbox drain through the NATS relay, and the cache-layer
+// via outbox, PostgreSQL outbox delivery-worker completion, and the cache-layer
 // metrics series. The Ginkgo specs at the module root compose them.
 
 // AssertFGASingleStore is the HA(c) companion: the replicas' FGA store
@@ -71,18 +71,19 @@ func AssertTenantMembership(t TB, e *Env) {
 	}, "creator tenant_admin tuple on organization:"+e.OrgKCID)
 }
 
-// AssertOutboxDrained: tenant creation emitted several events; the relay
-// marks rows published only after the JetStream PubAck, so a drained backlog
-// proves relay → stream → consumer delivery end-to-end (ADR-0014).
+// AssertOutboxDrained: tenant creation emitted several events. PostgreSQL
+// per-handler workers must deliver at least one row, with no outstanding or
+// dead-letter deliveries. This proves outbox → worker → terminal delivery
+// end-to-end (ADR-0020) and never treats an empty result as a healthy drain.
 func AssertOutboxDrained(t TB, e *Env) {
 	t.Helper()
 	poll.Eventually(t, 120*time.Second, 5*time.Second, func() (bool, error) {
-		n, err := kube.PSQLInari(e.Namespace, "SELECT count(*) FROM outbox WHERE published_at IS NULL")
+		result, err := kube.PSQLInari(e.Namespace, outboxDrainQuery)
 		if err != nil {
 			return false, nil // transient (primary failover / exec hiccup): keep polling, like the script's retry loop
 		}
-		return n == "0", nil
-	}, "outbox drained through the NATS relay")
+		return outboxDrainComplete(result)
+	}, "outbox drained through PostgreSQL delivery workers")
 }
 
 // AssertCacheMetrics: /metrics must expose the cache-layer series. Tenant
