@@ -43,7 +43,7 @@ case "$*" in
   "get pod -l cnpg.io/cluster=postgresql,cnpg.io/instanceRole=primary -o jsonpath={.items[0].metadata.name}") printf 'postgresql-1\n'; exit 0 ;;
   "get pod -l job-name=verify-openfga-"*) printf 'openfga-operations-pod\n'; exit 0 ;;
   "get configmap inari-agent-compat -o jsonpath={.data.supportedRange}") printf '>=0.7.0 <0.8.0'; exit 0 ;;
-  "get configmap inari-agent-compat -o jsonpath={.data.recommended}") printf '0.7.0'; exit 0 ;;
+  "get configmap inari-agent-compat -o jsonpath={.data.recommended}") printf '%s' "${FAKE_AGENT_RECOMMENDED:-0.7.2}"; exit 0 ;;
   "get configmap platform-config-inari-platform-login-theme -o jsonpath={.data.theme\.properties}") printf 'parent=keycloak.v2\n'; exit 0 ;;
   "get statefulset keycloak -o jsonpath="*) printf '/opt/keycloak/themes/inari'; exit 0 ;;
   "wait --for=condition=Ready pod/openfga-operations-pod --timeout=120s") exit "${FAKE_OPS_WAIT_RC:-0}" ;;
@@ -138,6 +138,18 @@ done
 [ "$(cat "$OPS_MANIFEST_MODE")" = 600 ] || fail "operations Job manifest is not mode 0600"
 ops_manifest_path=$(cat "$OPS_MANIFEST_PATH")
 [ ! -e "$ops_manifest_path" ] || fail "operations Job source manifest was not removed"
+
+reset_ops_scenario agent-recommendation-mismatch
+set +e
+(
+  export FAKE_AGENT_RECOMMENDED=0.0.0
+  verify_stack bootstrap
+) >"$WORK/agent-recommendation-mismatch.output" 2>&1
+status=$?
+set -e
+[ "$status" -ne 0 ] || fail "agent recommendation mismatch did not fail the smoke gate"
+grep -Fq 'agent recommendation does not match the platform chart' "$WORK/agent-recommendation-mismatch.output" \
+  || fail "agent recommendation mismatch returned the wrong error"
 
 reset_ops_scenario wait-failure
 set +e
