@@ -13,9 +13,9 @@ tests:
       - equal:
           path: data.supportedRange
           value: ">=0.7.0 <0.8.0"
-      - matchRegex:
+      - equal:
           path: data.recommended
-          pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          value: "0.7.2"
 
   - it: honors overridden agent values
     set:
