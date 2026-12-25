@@ -9,7 +9,7 @@ import (
 )
 
 // Tenant phase: platform group sync → org_creator tuple, /me/permissions,
-// creator auto-membership via outbox, outbox drain through the NATS relay,
+// creator auto-membership via outbox, PostgreSQL outbox delivery-worker completion,
 // cache-layer metrics.
 var _ = Describe("Tenant", Label(suite.LabelSmoke), Label(suite.LabelTenants), func() {
 	It("HA(c) companion: converges on a single OpenFGA store", func() {
@@ -24,7 +24,7 @@ var _ = Describe("Tenant", Label(suite.LabelSmoke), Label(suite.LabelTenants), f
 	It("materializes creator tenant membership via the outbox", func() {
 		suite.AssertTenantMembership(GinkgoT(), env)
 	})
-	It("drains the outbox through the NATS relay", func() {
+	It("drains the outbox through PostgreSQL delivery workers", func() {
 		suite.AssertOutboxDrained(GinkgoT(), env)
 	})
 	It("exposes the cache-layer metrics series", func() {
