@@ -3,7 +3,7 @@ module 7k-inari/inari-tests/scripts/e2e/stack
 go 1.26.7
 
 require (
-	github.com/onsi/ginkgo/v2 v2.40.3
+	github.com/onsi/ginkgo/v2 v2.40.4
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/stretchr/testify v1.12.1
 )
