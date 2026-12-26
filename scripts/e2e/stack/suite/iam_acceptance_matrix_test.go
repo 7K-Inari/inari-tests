@@ -456,6 +456,34 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 			return fmt.Errorf("superseded model action %s must not be retained as an alias", superseded)
 		}
 	}
+	for _, required := range []string{
+		"audit.events.read", "audit.events.export",
+		"organization.members.manage", "organization.teams.manage", "organization.identity.manage",
+		"notifications.endpoints.read", "notifications.endpoints.manage",
+		"secret_stores.read", "secret_stores.manage",
+		"clusters.feature_flags.read", "clusters.feature_flags.manage",
+		"addons.addons.read", "addons.addons.manage", "addons.addons.adopt",
+	} {
+		if _, ok := actions[required]; !ok {
+			return fmt.Errorf("parent-approved action %s is required", required)
+		}
+	}
+	for _, required := range []string{"audit_event", "notification_endpoint", "secret_store", "addon"} {
+		if _, ok := resources[required]; !ok {
+			return fmt.Errorf("parent-approved resource %s is required", required)
+		}
+	}
+	for _, addonAction := range []string{"addons.addons.manage", "addons.addons.adopt"} {
+		if !actions[addonAction].Sensitive || !actions[addonAction].HighRiskEligible {
+			return fmt.Errorf("addon action %s must be sensitive and high-risk eligible", addonAction)
+		}
+	}
+	if got := actions["addons.addons.adopt"].Resources; len(got) != 1 || got[0] != "cluster" {
+		return fmt.Errorf("addons.addons.adopt must be cluster-scoped, got %v", got)
+	}
+	if _, rejected := actions["catalog.items.manage"]; rejected {
+		return fmt.Errorf("catalog.items.manage is rejected for organization-scoped verification admission")
+	}
 	if actions["catalog.items.publish"].Class != "publication" || actions["templates.templates.publish"].Class != "publication" {
 		return fmt.Errorf("publication actions must remain compiler-only")
 	}
@@ -530,6 +558,37 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 			}
 		}
 	}
+	for _, resolved := range []string{
+		"REGISTRY-AUDIT", "REGISTRY-TENANCY-MEMBERS", "REGISTRY-TENANCY-TEAMS",
+		"REGISTRY-TENANCY-IDENTITY", "REGISTRY-NOTIFICATIONS", "REGISTRY-SECRET-STORES",
+		"REGISTRY-CLUSTER-FEATURE-FLAGS", "REGISTRY-ADDONS",
+	} {
+		if _, stillPending := gaps[resolved]; stillPending {
+			return fmt.Errorf("parent-approved mapping %s must no longer be registry-pending", resolved)
+		}
+	}
+	verification, ok := gaps["REGISTRY-VERIFICATION"]
+	if !ok {
+		return fmt.Errorf("REGISTRY-VERIFICATION must remain pending until the verification-suite contract is reviewed")
+	}
+	for _, rejected := range []string{"catalog.items.manage", "catalog.items.use"} {
+		if containsString(verification.CanonicalActions, rejected) {
+			return fmt.Errorf("verification gap must not reuse %s for organization-scoped suite admission", rejected)
+		}
+	}
+	for _, approved := range []string{"resource_targets.read", "resource_targets.manage", "resource_instances.read", "resource_instances.create", "resource_instances.update"} {
+		if !containsString(verification.CanonicalActions, approved) {
+			return fmt.Errorf("verification gap omits approved reuse of %s", approved)
+		}
+	}
+	for _, required := range []string{
+		"DEFAULT-AUDIT", "DEFAULT-TENANCY-ADMIN", "DEFAULT-NOTIFICATIONS",
+		"DEFAULT-SECRET-STORES", "DEFAULT-CLUSTER-FEATURE-FLAGS", "DEFAULT-ADDONS",
+	} {
+		if _, ok := gaps[required]; !ok {
+			return fmt.Errorf("expanded registry requires W2 default-mapping dependency %s", required)
+		}
+	}
 	if len(gaps) > 0 && (matrix.Status.CanonicalComplete || matrix.Status.State != "registry_confirmation_pending") {
 		return fmt.Errorf("registry gaps forbid canonical completeness")
 	}
@@ -563,6 +622,7 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	}
 	scenarios := map[string]iamScenario{}
 	exactCoverage := map[string]bool{}
+	pendingDefaultCoverage := map[string]bool{}
 	denyCoverage := map[string]bool{}
 	wholeTypeCoverage := map[string]bool{}
 	typedCoverage := map[string]bool{}
@@ -610,6 +670,11 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 			if !containsString(action.Resources, resource.Kind) {
 				return fmt.Errorf("scenario %s action %s is not applicable to %s", scenario.ID, action.ID, resource.Kind)
 			}
+			if scenario.Expected.Identity == "pending" && scenario.Resource.Selection == "exact" {
+				for _, gapID := range scenario.RegistryGapRefs {
+					pendingDefaultCoverage[action.ID+"|"+resource.Kind+"|"+scenario.Actor.Persona+"|"+gapID] = true
+				}
+			}
 			if action.DefaultPolicy != nil && len(scenario.RegistryGapRefs) == 0 {
 				if containsString(scenario.ParentRefs, "P16-12") {
 					for _, personaID := range []string{"org-admin", "operator", "editor", "viewer"} {
@@ -653,6 +718,21 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		}
 		if len(scenario.Evidence) == 0 {
 			return fmt.Errorf("scenario %s has no automated evidence owner", scenario.ID)
+		}
+	}
+	for _, gapID := range []string{
+		"DEFAULT-AUDIT", "DEFAULT-TENANCY-ADMIN", "DEFAULT-NOTIFICATIONS",
+		"DEFAULT-SECRET-STORES", "DEFAULT-CLUSTER-FEATURE-FLAGS", "DEFAULT-ADDONS",
+	} {
+		gap := gaps[gapID]
+		for _, actionID := range gap.CanonicalActions {
+			for _, kind := range actions[actionID].Resources {
+				for _, personaID := range []string{"org-admin", "operator", "editor", "viewer"} {
+					if !pendingDefaultCoverage[actionID+"|"+kind+"|"+personaID+"|"+gapID] {
+						return fmt.Errorf("missing pending default-persona scenario for %s on %s as %s under %s", actionID, kind, personaID, gapID)
+					}
+				}
+			}
 		}
 	}
 	for _, action := range actions {
