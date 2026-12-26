@@ -13,6 +13,12 @@ import (
 // converges (new binding, stale pruned). Ordered: each step builds on the
 // previous one's state.
 var _ = Describe("RBAC materialization", Label(suite.LabelSmoke), Label(suite.LabelRBAC), Ordered, func() {
+	BeforeAll(func() {
+		suite.WaitStateRepoMaterialized(GinkgoT(), env)
+		// A prior flip or aborted run may leave viewers→editor behind. Restore
+		// and prove the baseline before any dependent assertion is allowed.
+		suite.ConvergeRBACBaseline(GinkgoT(), env)
+	})
 	It("materializes baseline/rbac into the tenant state repo", func() {
 		suite.WaitStateRepoMaterialized(GinkgoT(), env)
 	})
@@ -34,7 +40,8 @@ var _ = Describe("RBAC materialization", Label(suite.LabelSmoke), Label(suite.La
 	// restore stays require-loud so a leaked flip fails the run and forces
 	// human eyes.
 	AfterAll(func() {
-		suite.FlipRBACMapping(GinkgoT(), env, "viewers", "viewer")
-		suite.SyncRBAC(GinkgoT(), env)
+		// Restoration is complete only after the viewer binding exists and the
+		// editor binding is actually pruned; repo output alone is insufficient.
+		suite.ConvergeRBACBaseline(GinkgoT(), env)
 	})
 })
