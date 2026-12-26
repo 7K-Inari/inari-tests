@@ -84,12 +84,12 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-COMP-TYPE-010` — Whole-type fleet.rollouts.read grant covers present and future rollout resources. **Expected:** allow.
 - [ ] `IAM-COMP-TYPE-011` — Whole-type fleet.drift.read grant covers present and future drift_event resources. **Expected:** allow.
 - [ ] `IAM-COMP-TYPE-012` — Whole-type approvals.requests.read grant covers present and future approval_request resources. **Expected:** allow.
-- [ ] `IAM-COMP-TYPE-013` — Whole-type policy_pack behavior awaits default-policy confirmation. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-COMP-TYPE-014` — Whole-type tenant_zone behavior awaits default-policy confirmation. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-COMP-TYPE-015` — Whole-type audit_event behavior awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-COMP-TYPE-016` — Whole-type notification_endpoint behavior awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-COMP-TYPE-017` — Whole-type secret_store behavior awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-COMP-TYPE-018` — Whole-type addon behavior awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-COMP-TYPE-013` — Whole-type policy_pack behavior awaits default-policy confirmation. **Expected:** default_confirmation_pending.
+- [ ] `IAM-COMP-TYPE-014` — Whole-type tenant_zone behavior awaits default-policy confirmation. **Expected:** default_confirmation_pending.
+- [ ] `IAM-COMP-TYPE-015` — Whole-type audit_event behavior awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-COMP-TYPE-016` — Whole-type notification_endpoint behavior awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-COMP-TYPE-017` — Whole-type secret_store behavior awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-COMP-TYPE-018` — Whole-type addon behavior awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-CURATOR
 
 - [ ] `IAM-CURATOR-001` — Dedicated curator mutates platform ResourcePolicy with fresh audit. **Expected:** pending_projection.
@@ -130,6 +130,8 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-DYN-TYPED-003` — Typed selector resolves clusters.clusters.read on current cluster inventory. **Expected:** allow.
 - [ ] `IAM-DYN-TYPED-004` — Typed selector resolves resource_instances.read on current resource_instance inventory. **Expected:** allow.
 - [ ] `IAM-DYN-TYPED-005` — Typed selector resolves resource_instances.create on current resource_target inventory. **Expected:** allow.
+- [ ] `IAM-DYN-TYPED-006` — Typed clusterId/sourceId selector resolves addons.addons.read on current addon inventory. **Expected:** allow.
+- [ ] `IAM-DYN-TYPED-007` — Typed clusterId/sourceId selector resolves addons.addons.manage on current addon inventory. **Expected:** allow.
 ### IAM-EXCLUDE-GIT
 
 - [ ] `IAM-EXCLUDE-GIT-001` — No Git-managed bundle schema API UI or delivery path exists in v1. **Expected:** pass.
@@ -185,18 +187,18 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-ORG-005` — Non-members and empty teams receive default deny. **Expected:** deny.
 ### IAM-PEP-ADDON
 
-- [ ] `IAM-PEP-ADDON-001` — addons.addons.read on exact addon as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-002` — addons.addons.read on exact addon as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-003` — addons.addons.read on exact addon as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-004` — addons.addons.read on exact addon as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-005` — addons.addons.manage on exact addon as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-006` — addons.addons.manage on exact addon as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-007` — addons.addons.manage on exact addon as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-008` — addons.addons.manage on exact addon as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-009` — addons.addons.adopt on exact cluster as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-010` — addons.addons.adopt on exact cluster as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-011` — addons.addons.adopt on exact cluster as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ADDON-012` — addons.addons.adopt on exact cluster as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-001` — addons.addons.read on exact addon as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-002` — addons.addons.read on exact addon as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-003` — addons.addons.read on exact addon as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-004` — addons.addons.read on exact addon as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-005` — addons.addons.manage on exact addon as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-006` — addons.addons.manage on exact addon as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-007` — addons.addons.manage on exact addon as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-008` — addons.addons.manage on exact addon as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-009` — addons.addons.adopt on exact cluster as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-010` — addons.addons.adopt on exact cluster as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-011` — addons.addons.adopt on exact cluster as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ADDON-012` — addons.addons.adopt on exact cluster as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-APPROVAL
 
 - [ ] `IAM-PEP-APPROVAL-001` — approvals.requests.read on exact approval_request as org-admin. **Expected:** allow.
@@ -211,14 +213,14 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-APPROVAL-010` — Explicit deny overrides default admin allow for approvals.requests.decide on approval_request. **Expected:** deny.
 ### IAM-PEP-AUDIT
 
-- [ ] `IAM-PEP-AUDIT-001` — audit.events.read on exact audit_event as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-AUDIT-002` — audit.events.read on exact audit_event as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-AUDIT-003` — audit.events.read on exact audit_event as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-AUDIT-004` — audit.events.read on exact audit_event as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-AUDIT-005` — audit.events.export on exact audit_event as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-AUDIT-006` — audit.events.export on exact audit_event as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-AUDIT-007` — audit.events.export on exact audit_event as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-AUDIT-008` — audit.events.export on exact audit_event as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-001` — audit.events.read on exact audit_event as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-002` — audit.events.read on exact audit_event as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-003` — audit.events.read on exact audit_event as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-004` — audit.events.read on exact audit_event as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-005` — audit.events.export on exact audit_event as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-006` — audit.events.export on exact audit_event as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-007` — audit.events.export on exact audit_event as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-AUDIT-008` — audit.events.export on exact audit_event as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-CATALOG
 
 - [ ] `IAM-PEP-CATALOG-001` — catalog.items.read on exact catalog_item as org-admin. **Expected:** allow.
@@ -290,14 +292,14 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-CLUSTER-038` — resource_instances.create on exact cluster as editor. **Expected:** allow.
 - [ ] `IAM-PEP-CLUSTER-039` — resource_instances.create on exact cluster as viewer. **Expected:** deny.
 - [ ] `IAM-PEP-CLUSTER-040` — Explicit deny overrides default admin allow for resource_instances.create on cluster. **Expected:** deny.
-- [ ] `IAM-PEP-CLUSTER-041` — clusters.feature_flags.read on exact cluster as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-CLUSTER-042` — clusters.feature_flags.read on exact cluster as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-CLUSTER-043` — clusters.feature_flags.read on exact cluster as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-CLUSTER-044` — clusters.feature_flags.read on exact cluster as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-CLUSTER-045` — clusters.feature_flags.manage on exact cluster as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-CLUSTER-046` — clusters.feature_flags.manage on exact cluster as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-CLUSTER-047` — clusters.feature_flags.manage on exact cluster as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-CLUSTER-048` — clusters.feature_flags.manage on exact cluster as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-041` — clusters.feature_flags.read on exact cluster as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-042` — clusters.feature_flags.read on exact cluster as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-043` — clusters.feature_flags.read on exact cluster as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-044` — clusters.feature_flags.read on exact cluster as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-045` — clusters.feature_flags.manage on exact cluster as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-046` — clusters.feature_flags.manage on exact cluster as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-047` — clusters.feature_flags.manage on exact cluster as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-CLUSTER-048` — clusters.feature_flags.manage on exact cluster as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-EXTENSION
 
 - [ ] `IAM-PEP-EXTENSION-001` — extensions.extensions.read on exact extension as org-admin. **Expected:** allow.
@@ -371,14 +373,14 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-INSTANCE-025` — Explicit deny overrides default admin allow for resource_instances.delete on resource_instance. **Expected:** deny.
 ### IAM-PEP-NOTIFICATION
 
-- [ ] `IAM-PEP-NOTIFICATION-001` — notifications.endpoints.read on exact notification_endpoint as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-NOTIFICATION-002` — notifications.endpoints.read on exact notification_endpoint as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-NOTIFICATION-003` — notifications.endpoints.read on exact notification_endpoint as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-NOTIFICATION-004` — notifications.endpoints.read on exact notification_endpoint as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-NOTIFICATION-005` — notifications.endpoints.manage on exact notification_endpoint as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-NOTIFICATION-006` — notifications.endpoints.manage on exact notification_endpoint as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-NOTIFICATION-007` — notifications.endpoints.manage on exact notification_endpoint as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-NOTIFICATION-008` — notifications.endpoints.manage on exact notification_endpoint as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-001` — notifications.endpoints.read on exact notification_endpoint as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-002` — notifications.endpoints.read on exact notification_endpoint as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-003` — notifications.endpoints.read on exact notification_endpoint as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-004` — notifications.endpoints.read on exact notification_endpoint as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-005` — notifications.endpoints.manage on exact notification_endpoint as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-006` — notifications.endpoints.manage on exact notification_endpoint as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-007` — notifications.endpoints.manage on exact notification_endpoint as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-NOTIFICATION-008` — notifications.endpoints.manage on exact notification_endpoint as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-ORG
 
 - [ ] `IAM-PEP-ORG-001` — organization.read on exact organization as org-admin. **Expected:** allow.
@@ -451,22 +453,30 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-ORG-068` — approvals.policies.manage on exact organization as editor. **Expected:** allow.
 - [ ] `IAM-PEP-ORG-069` — approvals.policies.manage on exact organization as viewer. **Expected:** deny.
 - [ ] `IAM-PEP-ORG-070` — Explicit deny overrides default admin allow for approvals.policies.manage on organization. **Expected:** deny.
-- [ ] `IAM-PEP-ORG-071` — organization.members.manage on exact organization as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-072` — organization.members.manage on exact organization as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-073` — organization.members.manage on exact organization as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-074` — organization.members.manage on exact organization as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-075` — organization.teams.manage on exact organization as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-076` — organization.teams.manage on exact organization as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-077` — organization.teams.manage on exact organization as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-078` — organization.teams.manage on exact organization as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-079` — organization.identity.manage on exact organization as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-080` — organization.identity.manage on exact organization as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-081` — organization.identity.manage on exact organization as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ORG-082` — organization.identity.manage on exact organization as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-ORG-071` — organization.members.manage on exact organization as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-072` — organization.members.manage on exact organization as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-073` — organization.members.manage on exact organization as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-074` — organization.members.manage on exact organization as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-075` — organization.teams.manage on exact organization as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-076` — organization.teams.manage on exact organization as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-077` — organization.teams.manage on exact organization as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-078` — organization.teams.manage on exact organization as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-079` — organization.identity.manage on exact organization as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-080` — organization.identity.manage on exact organization as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-081` — organization.identity.manage on exact organization as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ORG-082` — organization.identity.manage on exact organization as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-POLICY
 
-- [ ] `IAM-PEP-POLICY-001` — policies.packs.read default-policy assignment awaits confirmation. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-POLICY-002` — policies.packs.manage default-policy assignment awaits confirmation. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-001` — policies.packs.read default-policy assignment awaits confirmation. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-002` — policies.packs.manage default-policy assignment awaits confirmation. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-003` — policies.packs.read on exact policy_pack as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-004` — policies.packs.read on exact policy_pack as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-005` — policies.packs.read on exact policy_pack as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-006` — policies.packs.read on exact policy_pack as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-007` — policies.packs.manage on exact policy_pack as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-008` — policies.packs.manage on exact policy_pack as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-009` — policies.packs.manage on exact policy_pack as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-POLICY-010` — policies.packs.manage on exact policy_pack as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-RUN
 
 - [ ] `IAM-PEP-RUN-001` — templates.runs.read on exact scaffold_run as org-admin. **Expected:** allow.
@@ -486,14 +496,14 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-RUN-015` — Explicit deny overrides default admin allow for templates.runs.retry on scaffold_run. **Expected:** deny.
 ### IAM-PEP-SECRET
 
-- [ ] `IAM-PEP-SECRET-001` — secret_stores.read on exact secret_store as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-SECRET-002` — secret_stores.read on exact secret_store as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-SECRET-003` — secret_stores.read on exact secret_store as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-SECRET-004` — secret_stores.read on exact secret_store as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-SECRET-005` — secret_stores.manage on exact secret_store as org-admin awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-SECRET-006` — secret_stores.manage on exact secret_store as operator awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-SECRET-007` — secret_stores.manage on exact secret_store as editor awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-SECRET-008` — secret_stores.manage on exact secret_store as viewer awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-001` — secret_stores.read on exact secret_store as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-002` — secret_stores.read on exact secret_store as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-003` — secret_stores.read on exact secret_store as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-004` — secret_stores.read on exact secret_store as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-005` — secret_stores.manage on exact secret_store as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-006` — secret_stores.manage on exact secret_store as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-007` — secret_stores.manage on exact secret_store as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-SECRET-008` — secret_stores.manage on exact secret_store as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-TARGET
 
 - [ ] `IAM-PEP-TARGET-001` — resource_instances.create on exact resource_target as org-admin. **Expected:** allow.
@@ -540,8 +550,16 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-VERIFICATION-008` — verification.suites.manage as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-ZONE
 
-- [ ] `IAM-PEP-ZONE-001` — zones.zones.read default-policy assignment awaits confirmation. **Expected:** registry_confirmation_pending.
-- [ ] `IAM-PEP-ZONE-002` — zones.zones.manage default-policy assignment awaits confirmation. **Expected:** registry_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-001` — zones.zones.read default-policy assignment awaits confirmation. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-002` — zones.zones.manage default-policy assignment awaits confirmation. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-003` — zones.zones.read on exact tenant_zone as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-004` — zones.zones.read on exact tenant_zone as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-005` — zones.zones.read on exact tenant_zone as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-006` — zones.zones.read on exact tenant_zone as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-007` — zones.zones.manage on exact tenant_zone as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-008` — zones.zones.manage on exact tenant_zone as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-009` — zones.zones.manage on exact tenant_zone as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-ZONE-010` — zones.zones.manage on exact tenant_zone as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PROJ
 
 - [ ] `IAM-PROJ-001` — Stale policy revision cannot resurrect grants or publication. **Expected:** converged.
@@ -635,10 +653,10 @@ dependencies and remain pending even when related scenario definitions exist.
 | `P16-06` | Dedicated platform curator versus tenant and break-glass authority | 5 | — |
 | `P16-07` | Compiler composition, refs, denies, inheritance, wildcards, quotas, and dependency impact | 95 | — |
 | `P16-08` | ResourcePolicy ownership, publication, exact clusters, paths, and retraction | 22 | — |
-| `P16-09` | Dynamic typed selectors and source/discovery revisions | 16 | — |
+| `P16-09` | Dynamic typed selectors and source/discovery revisions | 18 | — |
 | `P16-10` | Malicious discovery cannot mutate authorization contracts or tenancy | 6 | — |
 | `P16-11` | Real OpenFGA canonical model, actions, and publication edges | 5 | `W7-FGA-MODEL` |
-| `P16-12` | All domain PEPs, personas, resources, and complete effective-access provenance | 293 | — |
+| `P16-12` | All domain PEPs, personas, resources, and complete effective-access provenance | 309 | — |
 | `P16-13` | Candidate-first publication filtering and bounded BatchCheck list behavior | 11 | — |
 | `P16-14` | Concurrent projection/outbox/rebuild convergence and idempotence | 4 | `W7-CONCURRENCY-STRESS` |
 | `P16-15` | Organization-scoped cache invalidation and fresh sensitive checks | 3 | `W7-CACHE-REPLICATION` |

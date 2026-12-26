@@ -61,5 +61,5 @@ go test ./suite -run '^TestIAMAcceptance' -count=1
 
 `make test-e2e-unit` also discovers these tests. Passing validation proves only
 schema, semantic, coverage, and checklist parity. It does not execute a live
-scenario, reset an environment, resolve a registry-pending mapping, or satisfy
+scenario, reset an environment, accept a pending default-policy mapping, or satisfy
 any downstream design, load, recovery, UI, CLI, or production evidence gate.

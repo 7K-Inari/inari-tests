@@ -17,6 +17,23 @@ const (
 	iamChecklistPath = "testdata/iam/checklist.md"
 )
 
+var (
+	iamExactIRNPattern = regexp.MustCompile(`^irn:inari:[a-z][a-z0-9_]*:([a-z0-9-]+):([a-z][a-z0-9_]*)/[A-Za-z0-9][A-Za-z0-9._=-]*$`)
+	iamWholeIRNPattern = regexp.MustCompile(`^irn:inari:[a-z][a-z0-9_]*:([a-z0-9-]+):([a-z][a-z0-9_]*)/\*$`)
+	// iamSensitiveActions mirrors the reviewed W1 server registry so freshness drift fails offline validation.
+	iamSensitiveActions = map[string]bool{
+		"organization.members.manage": true, "organization.teams.manage": true, "organization.identity.manage": true,
+		"verification.suites.manage": true, "organization.admin": true, "iam.apply": true,
+		"catalog.resource_policies.apply": true, "templates.resource_policies.apply": true,
+		"extensions.extensions.register": true, "approvals.policies.manage": true,
+		"clusters.clusters.decommission": true, "clusters.kubectl": true,
+		"clusters.access_grants.confirm": true, "clusters.access_grants.manage": true,
+		"resource_instances.delete": true, "resource_targets.manage": true, "extensions.extensions.manage": true,
+		"approvals.requests.decide": true, "audit.events.export": true, "secret_stores.manage": true,
+		"clusters.feature_flags.manage": true, "addons.addons.manage": true, "addons.addons.adopt": true,
+	}
+)
+
 type iamAcceptanceMatrix struct {
 	SchemaVersion string            `json:"schema_version"`
 	Status        iamStatus         `json:"status"`
@@ -338,6 +355,82 @@ func TestIAMAcceptanceMatrixRejectsInvalidContracts(t *testing.T) {
 			},
 			wantErr: "unknown default Policy",
 		},
+		{
+			name: "default policy reverse membership",
+			mutate: func(m *iamAcceptanceMatrix) {
+				m.Defaults.Policies[0].Actions = m.Defaults.Policies[0].Actions[1:]
+			},
+			wantErr: "is not listed in default Policy",
+		},
+		{
+			name: "addon selector registry drift",
+			mutate: func(m *iamAcceptanceMatrix) {
+				for i := range m.ResourceTypes {
+					if m.ResourceTypes[i].Kind == "addon" {
+						m.ResourceTypes[i].SelectorFields = nil
+					}
+				}
+			},
+			wantErr: "addon selector capabilities",
+		},
+		{
+			name: "sensitive action uses cached check",
+			mutate: func(m *iamAcceptanceMatrix) {
+				scenario := firstIAMScenario(t, m, func(s iamScenario) bool {
+					return s.Action.Class == "identity" && s.Expected.Freshness == "fresh"
+				})
+				scenario.Expected.Freshness = "cached"
+			},
+			wantErr: "sensitive action",
+		},
+		{
+			name: "stale default confirmation outcome",
+			mutate: func(m *iamAcceptanceMatrix) {
+				scenario := firstIAMScenario(t, m, func(s iamScenario) bool { return s.Expected.Identity == "pending" })
+				scenario.Expected.OperationOutcome = "registry_confirmation_pending"
+			},
+			wantErr: "expected default_confirmation_pending",
+		},
+		{
+			name: "legacy default RoleBinding provenance",
+			mutate: func(m *iamAcceptanceMatrix) {
+				scenario := firstIAMScenario(t, m, func(s iamScenario) bool {
+					return len(s.Provenance.IdentityChains) > 0 && strings.Contains(s.Provenance.IdentityChains[0], "RoleBinding:default-")
+				})
+				scenario.Provenance.IdentityChains[0] = strings.Replace(scenario.Provenance.IdentityChains[0], "RoleBinding:default-", "RoleBinding:", 1)
+			},
+			wantErr: "non-canonical default RoleBinding",
+		},
+		{
+			name: "missing organization publication provenance",
+			mutate: func(m *iamAcceptanceMatrix) {
+				scenario := firstIAMScenario(t, m, func(s iamScenario) bool {
+					return s.Expected.Publication == "allow" && len(s.Provenance.OrganizationPublicationChains) > 0
+				})
+				scenario.Provenance.OrganizationPublicationChains = nil
+			},
+			wantErr: "missing organization publication provenance",
+		},
+		{
+			name: "cross organization exact IRN",
+			mutate: func(m *iamAcceptanceMatrix) {
+				scenario := firstIAMScenario(t, m, func(s iamScenario) bool { return s.Resource.Selection == "exact" })
+				scenario.Resource.IRN = strings.Replace(scenario.Resource.IRN, ":org-a:", ":org-b:", 1)
+			},
+			wantErr: "IRN organization",
+		},
+		{
+			name: "missing policy pack default persona",
+			mutate: func(m *iamAcceptanceMatrix) {
+				for i := range m.Scenarios {
+					if m.Scenarios[i].ID == "IAM-PEP-POLICY-003" {
+						m.Scenarios = append(m.Scenarios[:i], m.Scenarios[i+1:]...)
+						break
+					}
+				}
+			},
+			wantErr: "missing pending default-persona scenario for policies.packs.read",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -447,6 +540,16 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		}
 		actions[action.ID] = action
 	}
+	if got := resources["addon"].SelectorFields; len(got) != 2 || got[0] != "clusterId" || got[1] != "sourceId" {
+		return fmt.Errorf("addon selector capabilities must be [clusterId sourceId], got %v", got)
+	}
+	for id, action := range actions {
+		expectedSensitive := iamSensitiveActions[id]
+		expectedHighRisk := expectedSensitive || action.Class == "publication"
+		if action.Sensitive != expectedSensitive || action.HighRiskEligible != expectedHighRisk {
+			return fmt.Errorf("action %s sensitive/high-risk metadata = %t/%t, want %t/%t", id, action.Sensitive, action.HighRiskEligible, expectedSensitive, expectedHighRisk)
+		}
+	}
 	for _, required := range []string{"clusters.kubectl", "clusters.register"} {
 		if _, ok := actions[required]; !ok {
 			return fmt.Errorf("parent canonical action %s is required", required)
@@ -516,13 +619,20 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	}
 	for _, action := range actions {
 		if action.DefaultPolicy != nil {
-			if _, ok := policies[*action.DefaultPolicy]; !ok {
+			policy, ok := policies[*action.DefaultPolicy]
+			if !ok {
 				return fmt.Errorf("action %s references unknown default Policy %s", action.ID, *action.DefaultPolicy)
+			}
+			if !containsString(policy.Actions, action.ID) {
+				return fmt.Errorf("action %s is not listed in default Policy %s", action.ID, *action.DefaultPolicy)
 			}
 		}
 	}
 	roles := map[string]iamDefaultRole{}
 	for _, role := range matrix.Defaults.Roles {
+		if _, exists := roles[role.Name]; exists {
+			return fmt.Errorf("duplicate default Role %s", role.Name)
+		}
 		roles[role.Name] = role
 		for _, policyRef := range role.PolicyRefs {
 			if _, ok := policies[policyRef]; !ok {
@@ -533,9 +643,19 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	if len(roles) != 4 {
 		return fmt.Errorf("default Role count = %d, want 4", len(roles))
 	}
+	expectedBindings := map[string][2]string{
+		"default-admin-org-admins":       {"admin", "org-admins"},
+		"default-operator-platform-team": {"operator", "platform-team"},
+		"default-editor-developers":      {"editor", "developers"},
+		"default-viewer-viewers":         {"viewer", "viewers"},
+	}
+	if len(matrix.Defaults.RoleBindings) != len(expectedBindings) {
+		return fmt.Errorf("default RoleBinding count = %d, want %d", len(matrix.Defaults.RoleBindings), len(expectedBindings))
+	}
 	for _, binding := range matrix.Defaults.RoleBindings {
-		if _, ok := roles[binding.RoleRef]; !ok {
-			return fmt.Errorf("default RoleBinding %s references unknown Role %s", binding.Name, binding.RoleRef)
+		expected, ok := expectedBindings[binding.Name]
+		if !ok || binding.RoleRef != expected[0] || binding.Team != expected[1] {
+			return fmt.Errorf("default RoleBinding %s has non-canonical Role/team %s/%s", binding.Name, binding.RoleRef, binding.Team)
 		}
 	}
 	for _, grant := range matrix.Defaults.GrantProposals {
@@ -545,6 +665,14 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	}
 	personas := map[string]iamPersona{}
 	for _, persona := range matrix.Personas {
+		if _, exists := personas[persona.ID]; exists {
+			return fmt.Errorf("duplicate persona ID %s", persona.ID)
+		}
+		if persona.DefaultRole != nil {
+			if _, ok := roles[*persona.DefaultRole]; !ok {
+				return fmt.Errorf("persona %s references unknown default Role %s", persona.ID, *persona.DefaultRole)
+			}
+		}
 		personas[persona.ID] = persona
 	}
 	fixtures := map[string]iamFixture{}
@@ -556,7 +684,17 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	}
 	gaps := map[string]iamRegistryGap{}
 	for _, gap := range matrix.RegistryGaps {
+		if _, exists := gaps[gap.ID]; exists {
+			return fmt.Errorf("duplicate registry/default gap ID %s", gap.ID)
+		}
 		gaps[gap.ID] = gap
+		expectedStatus := "registry_confirmation_pending"
+		if strings.HasPrefix(gap.ID, "DEFAULT-") {
+			expectedStatus = "default_confirmation_pending"
+		}
+		if gap.Status != expectedStatus {
+			return fmt.Errorf("gap %s status = %s, want %s", gap.ID, gap.Status, expectedStatus)
+		}
 		switch {
 		case strings.HasPrefix(gap.ID, "DEFAULT-") && gap.Owner != "inari-server W2 clean-schema/default-library child":
 			return fmt.Errorf("default-library gap %s has incorrect W2 owner %q", gap.ID, gap.Owner)
@@ -643,7 +781,7 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		}
 	}
 	scenarios := map[string]iamScenario{}
-	exactCoverage := map[string]bool{}
+	defaultDecisionCoverage := map[string]bool{}
 	pendingDefaultCoverage := map[string]bool{}
 	denyCoverage := map[string]bool{}
 	wholeTypeCoverage := map[string]bool{}
@@ -660,7 +798,7 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		if !ok {
 			return fmt.Errorf("scenario %s references unknown persona %s", scenario.ID, scenario.Actor.Persona)
 		}
-		if scenario.Actor.Subject != persona.Subject || scenario.Actor.Organization != persona.Organization {
+		if scenario.Actor.Subject != persona.Subject || scenario.Actor.Organization != persona.Organization || !equalIAMStrings(scenario.Actor.Teams, persona.Teams) {
 			return fmt.Errorf("scenario %s actor does not match persona %s", scenario.ID, persona.ID)
 		}
 		for _, fixtureID := range scenario.Setup.Fixtures {
@@ -671,6 +809,18 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		for _, gapID := range scenario.RegistryGapRefs {
 			if _, ok := gaps[gapID]; !ok {
 				return fmt.Errorf("scenario %s references unknown registry gap %s", scenario.ID, gapID)
+			}
+		}
+		if scenario.Expected.Identity == "pending" {
+			if len(scenario.RegistryGapRefs) != 1 {
+				return fmt.Errorf("scenario %s pending decision requires exactly one gap reference", scenario.ID)
+			}
+			expectedOutcome := "registry_confirmation_pending"
+			if strings.HasPrefix(scenario.RegistryGapRefs[0], "DEFAULT-") {
+				expectedOutcome = "default_confirmation_pending"
+			}
+			if scenario.Expected.OperationOutcome != expectedOutcome {
+				return fmt.Errorf("scenario %s outcome = %s, expected %s", scenario.ID, scenario.Expected.OperationOutcome, expectedOutcome)
 			}
 		}
 		resource, ok := resources[scenario.Resource.LogicalKind]
@@ -697,13 +847,25 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 					pendingDefaultCoverage[action.ID+"|"+resource.Kind+"|"+scenario.Actor.Persona+"|"+gapID] = true
 				}
 			}
+			if action.Class == "identity" && action.Sensitive && scenario.Expected.Freshness != "fresh" {
+				return fmt.Errorf("scenario %s sensitive action %s must use a fresh check", scenario.ID, action.ID)
+			}
 			if action.DefaultPolicy != nil && len(scenario.RegistryGapRefs) == 0 {
-				if containsString(scenario.ParentRefs, "P16-12") {
-					for _, personaID := range []string{"org-admin", "operator", "editor", "viewer"} {
-						exactCoverage[scenario.Action.ID+"|"+resource.Kind+"|"+personaID] = exactCoverage[scenario.Action.ID+"|"+resource.Kind+"|"+personaID] || scenario.Actor.Persona == personaID && scenario.Resource.Selection == "exact"
+				if containsString(scenario.ParentRefs, "P16-12") && scenario.Resource.Selection == "exact" &&
+					containsString([]string{"org-admin", "operator", "editor", "viewer"}, scenario.Actor.Persona) &&
+					!containsString(scenario.Setup.Mutations, "explicit-deny") {
+					if persona.DefaultRole == nil {
+						return fmt.Errorf("scenario %s default persona %s has no default Role", scenario.ID, persona.ID)
+					}
+					expectedDecision := "deny"
+					if containsString(roles[*persona.DefaultRole].PolicyRefs, *action.DefaultPolicy) {
+						expectedDecision = "allow"
+					}
+					if scenario.Expected.Identity == expectedDecision {
+						defaultDecisionCoverage[scenario.Action.ID+"|"+resource.Kind+"|"+scenario.Actor.Persona] = true
 					}
 				}
-				if containsString(scenario.Setup.Mutations, "explicit-deny") {
+				if containsString(scenario.Setup.Mutations, "explicit-deny") && scenario.Expected.Identity == "deny" && len(scenario.Provenance.DenyChains) > 0 {
 					denyCoverage[scenario.Action.ID+"|"+resource.Kind] = true
 				}
 			}
@@ -715,36 +877,71 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		}
 		switch scenario.Resource.Selection {
 		case "exact":
-			if scenario.Resource.IRN == "" || !strings.HasPrefix(scenario.Resource.IRN, "irn:inari:") || strings.ContainsAny(scenario.Resource.IRN, " \t\n#") {
+			matches := iamExactIRNPattern.FindStringSubmatch(scenario.Resource.IRN)
+			if len(matches) == 0 {
 				return fmt.Errorf("scenario %s has invalid exact IRN %q", scenario.ID, scenario.Resource.IRN)
+			}
+			if matches[1] != scenario.Actor.Organization {
+				return fmt.Errorf("scenario %s IRN organization %s does not match actor organization %s", scenario.ID, matches[1], scenario.Actor.Organization)
+			}
+			if matches[2] != resource.Kind {
+				return fmt.Errorf("scenario %s IRN resource kind %s does not match %s", scenario.ID, matches[2], resource.Kind)
 			}
 			fixture, ok := fixtures[scenario.Resource.Fixture]
 			if !ok || fixture.Kind != resource.Kind {
 				return fmt.Errorf("scenario %s exact resource fixture does not match %s", scenario.ID, resource.Kind)
 			}
+			if fixture.Attributes["irn"] != scenario.Resource.IRN || fixture.Attributes["organization"] != scenario.Actor.Organization {
+				return fmt.Errorf("scenario %s exact IRN does not match fixture %s", scenario.ID, scenario.Resource.Fixture)
+			}
 		case "whole_type":
-			if !resource.WholeType || !strings.HasSuffix(scenario.Resource.IRN, "/*") {
+			matches := iamWholeIRNPattern.FindStringSubmatch(scenario.Resource.IRN)
+			if !resource.WholeType || len(matches) == 0 {
 				return fmt.Errorf("scenario %s has invalid whole-type selection for %s", scenario.ID, resource.Kind)
+			}
+			if matches[1] != scenario.Actor.Organization || matches[2] != resource.Kind {
+				return fmt.Errorf("scenario %s whole-type IRN does not match actor organization and resource kind", scenario.ID)
 			}
 			wholeTypeCoverage[resource.Kind] = true
 		case "typed":
-			if len(scenario.Resource.Selector) == 0 {
-				return fmt.Errorf("scenario %s has an empty typed selector", scenario.ID)
+			if len(scenario.Resource.Selector) == 0 || scenario.Resource.IRN != "" || scenario.Resource.Fixture != "" {
+				return fmt.Errorf("scenario %s has an invalid typed selection", scenario.ID)
 			}
-			for field := range scenario.Resource.Selector {
+			for field, value := range scenario.Resource.Selector {
 				if !containsString(resource.SelectorFields, field) {
 					return fmt.Errorf("scenario %s uses unsupported selector field %s for %s", scenario.ID, field, resource.Kind)
 				}
+				if err := validateIAMSelectorValue(field, value); err != nil {
+					return fmt.Errorf("scenario %s selector %s: %w", scenario.ID, field, err)
+				}
+			}
+			clusterID, hasClusterID := scenario.Resource.Selector["clusterId"]
+			if (hasClusterID && clusterID != scenario.Resource.ClusterID) || (!hasClusterID && scenario.Resource.ClusterID != "") {
+				return fmt.Errorf("scenario %s typed clusterId and cluster_id disagree", scenario.ID)
 			}
 			typedCoverage[resource.Kind] = true
+		}
+		if containsString(scenario.Setup.Mutations, "explicit-deny") && scenario.Expected.Identity == "deny" && len(scenario.Provenance.DenyChains) == 0 {
+			return fmt.Errorf("scenario %s explicit identity deny has no deny provenance", scenario.ID)
+		}
+		if scenario.Expected.Publication == "allow" && (resource.Kind == "catalog_item" || resource.Kind == "template") && len(scenario.Provenance.OrganizationPublicationChains) == 0 {
+			return fmt.Errorf("scenario %s publication allow is missing organization publication provenance", scenario.ID)
+		}
+		if scenario.Resource.Selection == "exact" && scenario.Expected.Publication == "allow" {
+			if fixtures[scenario.Resource.Fixture].Attributes["ownership"] == "platform" && len(scenario.Provenance.PlatformPublicationChains) == 0 {
+				return fmt.Errorf("scenario %s platform publication allow is missing platform publication provenance", scenario.ID)
+			}
+		}
+		if hasLegacyDefaultRoleBinding(scenario.Provenance.IdentityChains) || hasLegacyDefaultRoleBinding(scenario.Provenance.DenyChains) {
+			return fmt.Errorf("scenario %s uses a non-canonical default RoleBinding in provenance", scenario.ID)
 		}
 		if len(scenario.Evidence) == 0 {
 			return fmt.Errorf("scenario %s has no automated evidence owner", scenario.ID)
 		}
 	}
 	for _, gapID := range []string{
-		"DEFAULT-AUDIT", "DEFAULT-TENANCY-ADMIN", "DEFAULT-NOTIFICATIONS",
-		"DEFAULT-SECRET-STORES", "DEFAULT-CLUSTER-FEATURE-FLAGS", "DEFAULT-ADDONS", "DEFAULT-VERIFICATION",
+		"DEFAULT-POLICY-PACKS", "DEFAULT-TENANT-ZONES", "DEFAULT-AUDIT", "DEFAULT-TENANCY-ADMIN",
+		"DEFAULT-NOTIFICATIONS", "DEFAULT-SECRET-STORES", "DEFAULT-CLUSTER-FEATURE-FLAGS", "DEFAULT-ADDONS", "DEFAULT-VERIFICATION",
 	} {
 		gap := gaps[gapID]
 		for _, actionID := range gap.CanonicalActions {
@@ -766,8 +963,8 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		}
 		for _, kind := range action.Resources {
 			for _, personaID := range []string{"org-admin", "operator", "editor", "viewer"} {
-				if !exactCoverage[action.ID+"|"+kind+"|"+personaID] {
-					return fmt.Errorf("missing exact default-persona scenario for %s on %s as %s", action.ID, kind, personaID)
+				if !defaultDecisionCoverage[action.ID+"|"+kind+"|"+personaID] {
+					return fmt.Errorf("missing exact default-persona decision for %s on %s as %s", action.ID, kind, personaID)
 				}
 			}
 			if !denyCoverage[action.ID+"|"+kind] {
@@ -784,8 +981,18 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		}
 	}
 	traces := map[string]iamTraceability{}
+	laterEvidenceIDs := map[string]bool{}
 	for _, trace := range matrix.Traceability {
+		if _, exists := traces[trace.ParentID]; exists {
+			return fmt.Errorf("duplicate traceability parent %s", trace.ParentID)
+		}
 		traces[trace.ParentID] = trace
+		for _, evidence := range trace.LaterEvidence {
+			if laterEvidenceIDs[evidence.ID] {
+				return fmt.Errorf("duplicate later evidence ID %s", evidence.ID)
+			}
+			laterEvidenceIDs[evidence.ID] = true
+		}
 		if len(trace.ScenarioIDs) == 0 && len(trace.LaterEvidence) == 0 {
 			return fmt.Errorf("%s has neither matrix scenarios nor later W7 evidence", trace.ParentID)
 		}
@@ -833,6 +1040,58 @@ func actionCoveredByGap(gaps []iamRegistryGap, actionID string) bool {
 		}
 	}
 	return false
+}
+
+func validateIAMSelectorValue(field string, value any) error {
+	if field == "capabilityRef" {
+		reference, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("must be an object with apiGroup and kind")
+		}
+		for key, item := range reference {
+			if key != "apiGroup" && key != "kind" && key != "version" {
+				return fmt.Errorf("contains unsupported field %s", key)
+			}
+			text, ok := item.(string)
+			if !ok || strings.TrimSpace(text) == "" {
+				return fmt.Errorf("field %s must be a non-empty string", key)
+			}
+		}
+		for _, required := range []string{"apiGroup", "kind"} {
+			if _, ok := reference[required]; !ok {
+				return fmt.Errorf("missing %s", required)
+			}
+		}
+		return nil
+	}
+	text, ok := value.(string)
+	if !ok || strings.TrimSpace(text) == "" {
+		return fmt.Errorf("must be a non-empty string")
+	}
+	return nil
+}
+
+func hasLegacyDefaultRoleBinding(chains []string) bool {
+	for _, chain := range chains {
+		for _, alias := range []string{"admin-org-admins", "operator-platform-team", "editor-developers", "viewer-viewers"} {
+			if strings.Contains(chain, "RoleBinding:"+alias+" >") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func equalIAMStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func containsString(values []string, want string) bool {

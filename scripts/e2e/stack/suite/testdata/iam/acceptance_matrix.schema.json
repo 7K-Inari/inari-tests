@@ -160,7 +160,13 @@
         "high_risk_eligible": { "type": "boolean" },
         "default_policy": { "type": ["string", "null"] },
         "registry_status": { "const": "confirmed" },
-        "source_ref": { "const": "model-spec:Initial W1 action/resource catalog" }
+        "source_ref": {
+          "enum": [
+            "model-spec:Initial W1 action/resource catalog",
+            "parent-adjudication:expanded reviewed registry",
+            "parent-adjudication:verification-suite resolution"
+          ]
+        }
       }
     },
     "defaultLibrary": {
@@ -214,6 +220,7 @@
         "default_definition_version": { "const": 1 },
         "actions": {
           "type": "array",
+          "minItems": 1,
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         }
@@ -361,7 +368,7 @@
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         },
-        "status": { "const": "registry_confirmation_pending" },
+        "status": { "enum": ["registry_confirmation_pending", "default_confirmation_pending"] },
         "parent_refs": {
           "type": "array",
           "minItems": 1,
