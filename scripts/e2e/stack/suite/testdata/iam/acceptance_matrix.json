@@ -1,9 +1,10 @@
 {
   "schema_version": "inari.iam-acceptance/v1",
   "status": {
-    "state": "registry_confirmation_pending",
+    "state": "default_confirmation_pending",
+    "registry_inventory_complete": true,
     "canonical_complete": false,
-    "summary": "Parent-approved expanded registry mappings are defined with explicit pending default-persona assignments. REGISTRY-VERIFICATION still needs a revised organization-scoped suite contract; all DEFAULT-* mappings require W2 proposals and parent acceptance. No final canonical-completeness or executed-evidence claim is made."
+    "summary": "The W1 registry inventory is complete, including organization-scoped verification.suites.read/manage. Canonical completeness remains false until W2 proposes and the parent accepts every DEFAULT-* grant mapping. No executed evidence is implied."
   },
   "authority": {
     "parent_task": "c29e8231-fdef-4636-ad10-2c5d359bef99",
@@ -1165,6 +1166,32 @@
       "class": "identity",
       "resources": [
         "cluster"
+      ],
+      "sensitive": true,
+      "high_risk_eligible": true,
+      "default_policy": null,
+      "registry_status": "confirmed",
+      "source_ref": "model-spec:Initial W1 action/resource catalog"
+    },
+    {
+      "id": "verification.suites.read",
+      "domain": "verification",
+      "class": "identity",
+      "resources": [
+        "organization"
+      ],
+      "sensitive": false,
+      "high_risk_eligible": false,
+      "default_policy": null,
+      "registry_status": "confirmed",
+      "source_ref": "model-spec:Initial W1 action/resource catalog"
+    },
+    {
+      "id": "verification.suites.manage",
+      "domain": "verification",
+      "class": "identity",
+      "resources": [
+        "organization"
       ],
       "sensitive": true,
       "high_risk_eligible": true,
@@ -2413,10 +2440,12 @@
       "canonical_actions": [
         "catalog.sources.manage",
         "catalog.items.pin",
-        "catalog.resource_policies.apply"
+        "catalog.resource_policies.apply",
+        "verification.suites.read",
+        "verification.suites.manage"
       ],
       "pending_refs": [
-        "REGISTRY-VERIFICATION"
+        "DEFAULT-VERIFICATION"
       ],
       "status": "partial",
       "source": "inari-server/internal/authz/permissions.go and read-only domain call-site inventory"
@@ -2481,34 +2510,6 @@
     }
   ],
   "registry_gaps": [
-    {
-      "id": "REGISTRY-VERIFICATION",
-      "domain": "artifact verification",
-      "current_slugs": [
-        "catalog.manage"
-      ],
-      "required_surfaces": [
-        "Approved target/environment/grant verification reuse: resource_targets.read/manage",
-        "Approved instance verification/run/promotion reuse: resource_instances.read/create/update",
-        "Organization-scoped verification-suite admission remains pending; catalog.items.manage and catalog-item targets are rejected"
-      ],
-      "canonical_actions": [
-        "resource_targets.read",
-        "resource_targets.manage",
-        "resource_instances.read",
-        "resource_instances.create",
-        "resource_instances.update"
-      ],
-      "status": "registry_confirmation_pending",
-      "parent_refs": [
-        "P16-12"
-      ],
-      "scenario_ids": [
-        "IAM-CONTRACT-009",
-        "IAM-VERIFICATION-006"
-      ],
-      "owner": "parent coordinator and model child"
-    },
     {
       "id": "DEFAULT-POLICY-PACKS",
       "domain": "policy packs",
@@ -2748,6 +2749,38 @@
         "IAM-PEP-ADDON-011",
         "IAM-PEP-ADDON-012",
         "IAM-COMP-TYPE-018"
+      ],
+      "owner": "inari-server W2 clean-schema/default-library child"
+    },
+    {
+      "id": "DEFAULT-VERIFICATION",
+      "domain": "verification",
+      "current_slugs": [
+        "catalog.manage"
+      ],
+      "required_surfaces": [
+        "Organization-scoped verification.suites.read lists admitted suite releases",
+        "Sensitive/high-risk verification.suites.manage covers cryptographic preview and exact suite import",
+        "Existing resource_targets.read/manage and resource_instances.read/create/update verification reuse remains approved",
+        "No verification_suite object, catalog.items.manage action, or catalog-item target is permitted"
+      ],
+      "canonical_actions": [
+        "verification.suites.read",
+        "verification.suites.manage"
+      ],
+      "status": "registry_confirmation_pending",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "scenario_ids": [
+        "IAM-PEP-VERIFICATION-001",
+        "IAM-PEP-VERIFICATION-002",
+        "IAM-PEP-VERIFICATION-003",
+        "IAM-PEP-VERIFICATION-004",
+        "IAM-PEP-VERIFICATION-005",
+        "IAM-PEP-VERIFICATION-006",
+        "IAM-PEP-VERIFICATION-007",
+        "IAM-PEP-VERIFICATION-008"
       ],
       "owner": "inari-server W2 clean-schema/default-library child"
     }
@@ -23330,76 +23363,6 @@
       ]
     },
     {
-      "id": "IAM-CONTRACT-009",
-      "title": "Verification-suite admission remains registry-confirmation-pending",
-      "parent_refs": [
-        "P16-12"
-      ],
-      "registry_gap_refs": [
-        "REGISTRY-VERIFICATION"
-      ],
-      "setup": {
-        "summary": "Target/environment/grant and instance verification reuse is approved, but the organization-scoped verification-suite admission contract remains pending. No catalog-item target or catalog.items.manage action is allowed.",
-        "fixtures": [
-          "org-a",
-          "persona-ci-reviewer",
-          "canonical-model"
-        ],
-        "mutations": [
-          "verification-suite-contract-pending",
-          "catalog-items-manage-rejected"
-        ]
-      },
-      "actor": {
-        "persona": "ci-reviewer",
-        "organization": "org-a",
-        "subject": "ci:acceptance",
-        "teams": []
-      },
-      "operation": "contract_review",
-      "action": {
-        "id": "",
-        "class": "identity",
-        "pending_ref": "REGISTRY-VERIFICATION",
-        "operation_name": ""
-      },
-      "resource": {
-        "logical_kind": "organization",
-        "selection": "exact",
-        "fixture": "org-a",
-        "irn": "irn:inari:tenancy:org-a:organization/org-a",
-        "selector": {},
-        "cluster_id": ""
-      },
-      "expected": {
-        "identity_decision": "pending",
-        "publication_decision": "not_applicable",
-        "control_plane_decision": "pending",
-        "native_kubernetes_decision": "not_applicable",
-        "non_iam_safety_decision": "not_applicable",
-        "operation_outcome": "registry_confirmation_pending",
-        "freshness": "pending",
-        "approval": "pending",
-        "error_code": "",
-        "http_status": 0
-      },
-      "provenance": {
-        "identity_chains": [],
-        "deny_chains": [],
-        "platform_publication_chains": [],
-        "organization_publication_chains": [],
-        "source_revision": "",
-        "rationale": "The model child must provide a revised minimal verification-suite contract; approved target/instance reuse does not resolve organization-scoped suite admission."
-      },
-      "evidence": [
-        {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
-          "kind": "contract_review"
-        }
-      ]
-    },
-    {
       "id": "IAM-SEED-001",
       "title": "Fresh baseline excludes legacy schema and API surfaces",
       "parent_refs": [
@@ -37962,11 +37925,9 @@
       "parent_refs": [
         "P16-12"
       ],
-      "registry_gap_refs": [
-        "REGISTRY-VERIFICATION"
-      ],
+      "registry_gap_refs": [],
       "setup": {
-        "summary": "Organization-scoped verification-suite admission has no catalog-item target; catalog.items.manage is not canonical and must not be introduced.",
+        "summary": "Organization-scoped verification uses verification.suites.read/manage on the organization. catalog.items.manage and a catalog-item target are rejected; no verification_suite object exists.",
         "fixtures": [
           "org-a",
           "persona-ci-reviewer",
@@ -38016,13 +37977,13 @@
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "Rejected mapping only: catalog.items.manage is not an action contract or alias, and a catalog_item cannot be the suite-admission target."
+        "rationale": "Permanent negative coverage: catalog.items.manage is not canonical, and neither catalog_item nor verification_suite is a verification-suite PEP resource."
       },
       "evidence": [
         {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
-          "kind": "contract_review"
+          "owner": "inari-server verification and domain PEP suites",
+          "wave": "W6",
+          "kind": "integration"
         }
       ]
     },
@@ -38163,6 +38124,782 @@
           "owner": "inari-server/internal/iam",
           "wave": "W3",
           "kind": "unit"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-001",
+      "title": "verification.suites.read as org-admin awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-org-admin",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "org-admin",
+        "organization": "org-a",
+        "subject": "user:alice",
+        "teams": [
+          "org-admins"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.read",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "pending",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-002",
+      "title": "verification.suites.read as operator awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-operator",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "operator",
+        "organization": "org-a",
+        "subject": "user:olivia",
+        "teams": [
+          "platform-team"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.read",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "pending",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-003",
+      "title": "verification.suites.read as editor awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-editor",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "editor",
+        "organization": "org-a",
+        "subject": "user:edward",
+        "teams": [
+          "developers"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.read",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "pending",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-004",
+      "title": "verification.suites.read as viewer awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-viewer",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "viewer",
+        "organization": "org-a",
+        "subject": "user:victoria",
+        "teams": [
+          "viewers"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.read",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "pending",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-005",
+      "title": "verification.suites.manage as org-admin awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-org-admin",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "org-admin",
+        "organization": "org-a",
+        "subject": "user:alice",
+        "teams": [
+          "org-admins"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.manage",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "fresh",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-006",
+      "title": "verification.suites.manage as operator awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-operator",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "operator",
+        "organization": "org-a",
+        "subject": "user:olivia",
+        "teams": [
+          "platform-team"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.manage",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "fresh",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-007",
+      "title": "verification.suites.manage as editor awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-editor",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "editor",
+        "organization": "org-a",
+        "subject": "user:edward",
+        "teams": [
+          "developers"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.manage",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "fresh",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-PEP-VERIFICATION-008",
+      "title": "verification.suites.manage as viewer awaits W2 default-policy assignment",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [
+        "DEFAULT-VERIFICATION"
+      ],
+      "setup": {
+        "summary": "The organization action is parent-approved, but its default Policy and default-persona grant await W2 and parent acceptance.",
+        "fixtures": [
+          "org-a",
+          "persona-viewer",
+          "default-library"
+        ],
+        "mutations": [
+          "default-policy-assignment-pending"
+        ]
+      },
+      "actor": {
+        "persona": "viewer",
+        "organization": "org-a",
+        "subject": "user:victoria",
+        "teams": [
+          "viewers"
+        ]
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "verification.suites.manage",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "pending",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "pending",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "default_confirmation_pending",
+        "freshness": "fresh",
+        "approval": "pending",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "No default-persona allow or deny is claimed until W2 proposes the default Policy and the parent accepts it."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
+          "kind": "contract_review"
+        }
+      ]
+    },
+    {
+      "id": "IAM-VERIFICATION-007",
+      "title": "Custom reader lists admitted verification suite releases",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [],
+      "setup": {
+        "summary": "List only admitted suite releases for the organization; admission state filters candidates before identity evaluation.",
+        "fixtures": [
+          "org-a",
+          "persona-direct-user",
+          "custom-allow",
+          "canonical-model"
+        ],
+        "mutations": [
+          "custom-direct-user-verification-role"
+        ]
+      },
+      "actor": {
+        "persona": "direct-user",
+        "organization": "org-a",
+        "subject": "user:dana",
+        "teams": []
+      },
+      "operation": "verification_suite_read",
+      "action": {
+        "id": "verification.suites.read",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "allow",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "allow",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "allow",
+        "freshness": "cached",
+        "approval": "not_required",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [
+          "RoleBinding:verification-reader-direct-user > Role:verification-reader@active > Policy:verification-read-custom@active > statement:verification.suites.read"
+        ],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "exact-suite-release-digest",
+        "rationale": "List only admitted suite releases for the organization; admission state filters candidates before identity evaluation. Artifact admission, trust, and signature verification remain independent controls."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server verification and domain PEP suites",
+          "wave": "W6",
+          "kind": "integration"
+        }
+      ]
+    },
+    {
+      "id": "IAM-VERIFICATION-008",
+      "title": "Custom manager previews and imports an exact verification suite",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [],
+      "setup": {
+        "summary": "Cryptographic preview and exact suite import use a fresh sensitive/high-risk organization check and optional four-eyes approval when enabled.",
+        "fixtures": [
+          "org-a",
+          "persona-direct-user",
+          "custom-allow",
+          "canonical-model"
+        ],
+        "mutations": [
+          "custom-direct-user-verification-role"
+        ]
+      },
+      "actor": {
+        "persona": "direct-user",
+        "organization": "org-a",
+        "subject": "user:dana",
+        "teams": []
+      },
+      "operation": "verification_suite_manage",
+      "action": {
+        "id": "verification.suites.manage",
+        "class": "identity",
+        "pending_ref": "",
+        "operation_name": ""
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "allow",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "allow",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "pending_approval",
+        "freshness": "fresh",
+        "approval": "required",
+        "error_code": "",
+        "http_status": 0
+      },
+      "provenance": {
+        "identity_chains": [
+          "RoleBinding:verification-manager-direct-user > Role:verification-manager@active > Policy:verification-manage-custom@active > statement:verification.suites.manage"
+        ],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "exact-suite-release-digest",
+        "rationale": "Cryptographic preview and exact suite import use a fresh sensitive/high-risk organization check and optional four-eyes approval when enabled. Artifact admission, trust, and signature verification remain independent controls."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server verification and domain PEP suites",
+          "wave": "W6",
+          "kind": "integration"
+        }
+      ]
+    },
+    {
+      "id": "IAM-VERIFICATION-009",
+      "title": "Verification-suite object targeting is rejected",
+      "parent_refs": [
+        "P16-12"
+      ],
+      "registry_gap_refs": [],
+      "setup": {
+        "summary": "A client attempts to target a verification_suite object instead of using verification.suites.read/manage on the exact organization.",
+        "fixtures": [
+          "org-a",
+          "persona-ci-reviewer",
+          "canonical-model"
+        ],
+        "mutations": [
+          "verification-suite-contract-pending",
+          "catalog-items-manage-rejected"
+        ]
+      },
+      "actor": {
+        "persona": "ci-reviewer",
+        "organization": "org-a",
+        "subject": "ci:acceptance",
+        "teams": []
+      },
+      "operation": "contract_review",
+      "action": {
+        "id": "",
+        "class": "not_applicable",
+        "pending_ref": "",
+        "operation_name": "verification_suite object target (rejected)"
+      },
+      "resource": {
+        "logical_kind": "organization",
+        "selection": "exact",
+        "fixture": "org-a",
+        "irn": "irn:inari:tenancy:org-a:organization/org-a",
+        "selector": {},
+        "cluster_id": ""
+      },
+      "expected": {
+        "identity_decision": "not_applicable",
+        "publication_decision": "not_applicable",
+        "control_plane_decision": "deny",
+        "native_kubernetes_decision": "not_applicable",
+        "non_iam_safety_decision": "not_applicable",
+        "operation_outcome": "reject",
+        "freshness": "not_applicable",
+        "approval": "not_applicable",
+        "error_code": "unknown_resource",
+        "http_status": 422
+      },
+      "provenance": {
+        "identity_chains": [],
+        "deny_chains": [],
+        "platform_publication_chains": [],
+        "organization_publication_chains": [],
+        "source_revision": "",
+        "rationale": "Rejected mapping only: verification_suite is not a logical resource kind or OpenFGA type; suite IDs remain managed import/preview inputs."
+      },
+      "evidence": [
+        {
+          "owner": "inari-server verification and domain PEP suites",
+          "wave": "W6",
+          "kind": "integration"
         }
       ]
     }
@@ -38654,7 +39391,6 @@
         "IAM-PEP-ZONE-001",
         "IAM-PEP-ZONE-002",
         "IAM-COMP-TYPE-014",
-        "IAM-CONTRACT-009",
         "IAM-ORG-005",
         "IAM-COMP-001",
         "IAM-COMP-002",
@@ -38726,7 +39462,18 @@
         "IAM-VERIFICATION-004",
         "IAM-VERIFICATION-005",
         "IAM-VERIFICATION-006",
-        "IAM-AUDIT-INGEST-001"
+        "IAM-AUDIT-INGEST-001",
+        "IAM-PEP-VERIFICATION-001",
+        "IAM-PEP-VERIFICATION-002",
+        "IAM-PEP-VERIFICATION-003",
+        "IAM-PEP-VERIFICATION-004",
+        "IAM-PEP-VERIFICATION-005",
+        "IAM-PEP-VERIFICATION-006",
+        "IAM-PEP-VERIFICATION-007",
+        "IAM-PEP-VERIFICATION-008",
+        "IAM-VERIFICATION-007",
+        "IAM-VERIFICATION-008",
+        "IAM-VERIFICATION-009"
       ],
       "later_evidence": []
     },

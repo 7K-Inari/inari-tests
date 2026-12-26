@@ -1,20 +1,19 @@
 # IAM permission/publication acceptance checklist
 
-> **Definition status:** registry/default confirmation is pending. Every runtime box below is unchecked:
-> these are canonical scenario definitions, not executed integration, E2E, recovery, design,
-> or load evidence. The matrix cannot be declared canonically complete until every listed
-> verification/default-mapping gap is resolved and accepted by the parent coordinator.
+> **Definition status:** the W1 registry inventory is complete. W2 default-policy acceptance is pending.
+> Every runtime box below is unchecked: these are scenario definitions, not executed integration,
+> E2E, recovery, design, or load evidence. Canonical completeness remains false until every listed
+> DEFAULT-* assignment is proposed by W2 and accepted by the parent coordinator.
 
 Canonical data: `acceptance_matrix.json`. Structural contract: `acceptance_matrix.schema.json`.
 Action/resource authority: reviewed model-spec section “Initial W1 action/resource catalog” plus recorded parent adjudications.
 Identity, publication, non-IAM safety, and native Kubernetes decisions are separate fields.
 Publication-filtered domain candidates precede bounded identity Check/BatchCheck.
 
-## Registry-confirmation-pending inventory
+## Default-confirmation-pending inventory
 
 | Gap | Domain | Sign-off owner | Required surfaces |
 |---|---|---|---|
-| `REGISTRY-VERIFICATION` | artifact verification | Parent coordinator and model child | Approved target/environment/grant verification reuse: resource_targets.read/manage; Approved instance verification/run/promotion reuse: resource_instances.read/create/update; Organization-scoped verification-suite admission remains pending; catalog.items.manage and catalog-item targets are rejected |
 | `DEFAULT-POLICY-PACKS` | policy packs | W2 clean-schema/default-library child; parent acceptance required | policy-pack read/list/manage and distribution administration |
 | `DEFAULT-TENANT-ZONES` | tenant zones | W2 clean-schema/default-library child; parent acceptance required | tenant-zone read/list/vend/close administration |
 | `DEFAULT-AUDIT` | audit | W2 clean-schema/default-library child; parent acceptance required | audit-event read/list and export; ingestion remains service-only |
@@ -23,6 +22,7 @@ Publication-filtered domain candidates precede bounded identity Check/BatchCheck
 | `DEFAULT-SECRET-STORES` | secret_stores | W2 clean-schema/default-library child; parent acceptance required | secret-store read/list and administration |
 | `DEFAULT-CLUSTER-FEATURE-FLAGS` | cluster_feature_flags | W2 clean-schema/default-library child; parent acceptance required | exact-cluster feature-flag read and management; platform break-glass/flag controls remain separate |
 | `DEFAULT-ADDONS` | addons | W2 clean-schema/default-library child; parent acceptance required | addon read/list, sensitive/high-risk management, and cluster-scoped adoption |
+| `DEFAULT-VERIFICATION` | verification | W2 clean-schema/default-library child; parent acceptance required | Organization-scoped verification.suites.read lists admitted suite releases; Sensitive/high-risk verification.suites.manage covers cryptographic preview and exact suite import; Existing resource_targets.read/manage and resource_instances.read/create/update verification reuse remains approved; No verification_suite object, catalog.items.manage action, or catalog-item target is permitted |
 
 ## Scenario execution checklist
 
@@ -90,9 +90,6 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-COMP-TYPE-016` — Whole-type notification_endpoint behavior awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
 - [ ] `IAM-COMP-TYPE-017` — Whole-type secret_store behavior awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
 - [ ] `IAM-COMP-TYPE-018` — Whole-type addon behavior awaits W2 default-policy assignment. **Expected:** registry_confirmation_pending.
-### IAM-CONTRACT
-
-- [ ] `IAM-CONTRACT-009` — Verification-suite admission remains registry-confirmation-pending. **Expected:** registry_confirmation_pending.
 ### IAM-CURATOR
 
 - [ ] `IAM-CURATOR-001` — Dedicated curator mutates platform ResourcePolicy with fresh audit. **Expected:** pending_projection.
@@ -531,6 +528,16 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-TEMPLATE-008` — templates.runs.create on exact template as editor. **Expected:** allow.
 - [ ] `IAM-PEP-TEMPLATE-009` — templates.runs.create on exact template as viewer. **Expected:** deny.
 - [ ] `IAM-PEP-TEMPLATE-010` — Explicit deny overrides default admin allow for templates.runs.create on template. **Expected:** deny.
+### IAM-PEP-VERIFICATION
+
+- [ ] `IAM-PEP-VERIFICATION-001` — verification.suites.read as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-VERIFICATION-002` — verification.suites.read as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-VERIFICATION-003` — verification.suites.read as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-VERIFICATION-004` — verification.suites.read as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-VERIFICATION-005` — verification.suites.manage as org-admin awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-VERIFICATION-006` — verification.suites.manage as operator awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-VERIFICATION-007` — verification.suites.manage as editor awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
+- [ ] `IAM-PEP-VERIFICATION-008` — verification.suites.manage as viewer awaits W2 default-policy assignment. **Expected:** default_confirmation_pending.
 ### IAM-PEP-ZONE
 
 - [ ] `IAM-PEP-ZONE-001` — zones.zones.read default-policy assignment awaits confirmation. **Expected:** registry_confirmation_pending.
@@ -605,6 +612,9 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-VERIFICATION-004` — Create an approved instance verification run. **Expected:** allow.
 - [ ] `IAM-VERIFICATION-005` — Update an approved instance verification or promotion run. **Expected:** allow.
 - [ ] `IAM-VERIFICATION-006` — Catalog-item verification admission action and target are rejected. **Expected:** reject.
+- [ ] `IAM-VERIFICATION-007` — Custom reader lists admitted verification suite releases. **Expected:** allow.
+- [ ] `IAM-VERIFICATION-008` — Custom manager previews and imports an exact verification suite. **Expected:** pending_approval.
+- [ ] `IAM-VERIFICATION-009` — Verification-suite object targeting is rejected. **Expected:** reject.
 ### IAM-WORKFLOW
 
 - [ ] `IAM-WORKFLOW-001` — UI and CLI compose clone bind publish plan approval apply. **Expected:** converged.
@@ -628,7 +638,7 @@ dependencies and remain pending even when related scenario definitions exist.
 | `P16-09` | Dynamic typed selectors and source/discovery revisions | 16 | — |
 | `P16-10` | Malicious discovery cannot mutate authorization contracts or tenancy | 6 | — |
 | `P16-11` | Real OpenFGA canonical model, actions, and publication edges | 5 | `W7-FGA-MODEL` |
-| `P16-12` | All domain PEPs, personas, resources, and complete effective-access provenance | 283 | — |
+| `P16-12` | All domain PEPs, personas, resources, and complete effective-access provenance | 293 | — |
 | `P16-13` | Candidate-first publication filtering and bounded BatchCheck list behavior | 11 | — |
 | `P16-14` | Concurrent projection/outbox/rebuild convergence and idempotence | 4 | `W7-CONCURRENCY-STRESS` |
 | `P16-15` | Organization-scoped cache invalidation and fresh sensitive checks | 3 | `W7-CACHE-REPLICATION` |
@@ -652,4 +662,4 @@ go test ./suite -run '^TestIAMAcceptance' -count=1
 ```
 
 A passing command proves schema, semantics, coverage, and checklist parity only. It does not
-resolve pending registry/default contracts or execute any scenario against infrastructure.
+accept pending default grants or execute any scenario against infrastructure.

@@ -41,18 +41,17 @@ default Policies/Roles/RoleBindings, the read-only legacy-to-canonical PEP
 inventory, layered identity/publication/Kubernetes/safety decisions, provenance,
 and intended evidence owners.
 
-The matrix currently reports `registry_confirmation_pending` for audit and other
-current surfaces whose canonical mapping is not established by the reviewed
-catalog and subsequent parent adjudications. These are explicit coordination
-gaps, not invented action names or completed coverage. The parent coordinator
-and model child own the remaining `REGISTRY-VERIFICATION` contract. The future
-W2 clean-schema/default-library child owns all `DEFAULT-*` mapping proposals:
-`DEFAULT-POLICY-PACKS`, `DEFAULT-TENANT-ZONES`, `DEFAULT-AUDIT`,
-`DEFAULT-TENANCY-ADMIN`, `DEFAULT-NOTIFICATIONS`, `DEFAULT-SECRET-STORES`,
-`DEFAULT-CLUSTER-FEATURE-FLAGS`, and `DEFAULT-ADDONS`. Each requires parent
-acceptance before its pending default-persona outcomes can become allow/deny
-expectations. Every parent-plan acceptance bullet `P16-01` through `P16-25` has
-scenario references or a named pending W7 evidence item.
+The W1 registry inventory is complete, including organization-scoped
+`verification.suites.read` and sensitive/high-risk `verification.suites.manage`.
+There is no `verification_suite` object or catalog-item verification target.
+The matrix reports `default_confirmation_pending` because the future W2
+clean-schema/default-library child must propose and the parent must accept all
+`DEFAULT-*` mappings: `DEFAULT-POLICY-PACKS`, `DEFAULT-TENANT-ZONES`,
+`DEFAULT-AUDIT`, `DEFAULT-TENANCY-ADMIN`, `DEFAULT-NOTIFICATIONS`,
+`DEFAULT-SECRET-STORES`, `DEFAULT-CLUSTER-FEATURE-FLAGS`, `DEFAULT-ADDONS`, and
+`DEFAULT-VERIFICATION`. Pending default-persona rows are not allow/deny evidence.
+Every parent-plan acceptance bullet `P16-01` through `P16-25` has scenario
+references or a named pending W7 evidence item.
 
 Run the offline checks from `scripts/e2e/stack`:
 

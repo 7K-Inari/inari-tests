@@ -68,9 +68,10 @@
     "status": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["state", "canonical_complete", "summary"],
+      "required": ["state", "registry_inventory_complete", "canonical_complete", "summary"],
       "properties": {
-        "state": { "enum": ["canonical", "registry_confirmation_pending"] },
+        "state": { "enum": ["canonical", "registry_confirmation_pending", "default_confirmation_pending"] },
+        "registry_inventory_complete": { "type": "boolean" },
         "canonical_complete": { "type": "boolean" },
         "summary": { "type": "string", "minLength": 1 }
       }

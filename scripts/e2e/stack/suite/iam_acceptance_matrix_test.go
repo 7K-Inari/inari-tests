@@ -33,9 +33,10 @@ type iamAcceptanceMatrix struct {
 }
 
 type iamStatus struct {
-	State             string `json:"state"`
-	CanonicalComplete bool   `json:"canonical_complete"`
-	Summary           string `json:"summary"`
+	State                     string `json:"state"`
+	RegistryInventoryComplete bool   `json:"registry_inventory_complete"`
+	CanonicalComplete         bool   `json:"canonical_complete"`
+	Summary                   string `json:"summary"`
 }
 
 type iamAuthority struct {
@@ -463,6 +464,7 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		"secret_stores.read", "secret_stores.manage",
 		"clusters.feature_flags.read", "clusters.feature_flags.manage",
 		"addons.addons.read", "addons.addons.manage", "addons.addons.adopt",
+		"verification.suites.read", "verification.suites.manage",
 	} {
 		if _, ok := actions[required]; !ok {
 			return fmt.Errorf("parent-approved action %s is required", required)
@@ -480,6 +482,15 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	}
 	if got := actions["addons.addons.adopt"].Resources; len(got) != 1 || got[0] != "cluster" {
 		return fmt.Errorf("addons.addons.adopt must be cluster-scoped, got %v", got)
+	}
+	if got := actions["verification.suites.manage"]; !got.Sensitive || !got.HighRiskEligible || len(got.Resources) != 1 || got.Resources[0] != "organization" {
+		return fmt.Errorf("verification.suites.manage must be a sensitive/high-risk organization action")
+	}
+	if got := actions["verification.suites.read"].Resources; len(got) != 1 || got[0] != "organization" {
+		return fmt.Errorf("verification.suites.read must be organization-scoped, got %v", got)
+	}
+	if _, rejected := resources["verification_suite"]; rejected {
+		return fmt.Errorf("verification_suite is not a canonical resource type")
 	}
 	if _, rejected := actions["catalog.items.manage"]; rejected {
 		return fmt.Errorf("catalog.items.manage is rejected for organization-scoped verification admission")
@@ -567,18 +578,16 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 			return fmt.Errorf("parent-approved mapping %s must no longer be registry-pending", resolved)
 		}
 	}
-	verification, ok := gaps["REGISTRY-VERIFICATION"]
+	if _, stillPending := gaps["REGISTRY-VERIFICATION"]; stillPending {
+		return fmt.Errorf("REGISTRY-VERIFICATION is resolved by organization-scoped verification.suites actions")
+	}
+	verificationDefaults, ok := gaps["DEFAULT-VERIFICATION"]
 	if !ok {
-		return fmt.Errorf("REGISTRY-VERIFICATION must remain pending until the verification-suite contract is reviewed")
+		return fmt.Errorf("DEFAULT-VERIFICATION must remain a W2 default-mapping dependency")
 	}
-	for _, rejected := range []string{"catalog.items.manage", "catalog.items.use"} {
-		if containsString(verification.CanonicalActions, rejected) {
-			return fmt.Errorf("verification gap must not reuse %s for organization-scoped suite admission", rejected)
-		}
-	}
-	for _, approved := range []string{"resource_targets.read", "resource_targets.manage", "resource_instances.read", "resource_instances.create", "resource_instances.update"} {
-		if !containsString(verification.CanonicalActions, approved) {
-			return fmt.Errorf("verification gap omits approved reuse of %s", approved)
+	for _, required := range []string{"verification.suites.read", "verification.suites.manage"} {
+		if !containsString(verificationDefaults.CanonicalActions, required) {
+			return fmt.Errorf("DEFAULT-VERIFICATION omits %s", required)
 		}
 	}
 	for _, required := range []string{
@@ -589,8 +598,21 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 			return fmt.Errorf("expanded registry requires W2 default-mapping dependency %s", required)
 		}
 	}
-	if len(gaps) > 0 && (matrix.Status.CanonicalComplete || matrix.Status.State != "registry_confirmation_pending") {
-		return fmt.Errorf("registry gaps forbid canonical completeness")
+	hasRegistryGap := false
+	for gapID := range gaps {
+		hasRegistryGap = hasRegistryGap || strings.HasPrefix(gapID, "REGISTRY-")
+	}
+	if len(gaps) > 0 {
+		expectedState := "default_confirmation_pending"
+		if hasRegistryGap {
+			expectedState = "registry_confirmation_pending"
+		}
+		if matrix.Status.CanonicalComplete || matrix.Status.State != expectedState {
+			return fmt.Errorf("registry gaps forbid canonical completeness")
+		}
+	}
+	if matrix.Status.RegistryInventoryComplete == hasRegistryGap {
+		return fmt.Errorf("registry inventory completion must be true only when no REGISTRY-* gap remains")
 	}
 	legacySlugs := map[string]bool{}
 	for _, pep := range matrix.LegacyPEPs {
@@ -722,7 +744,7 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	}
 	for _, gapID := range []string{
 		"DEFAULT-AUDIT", "DEFAULT-TENANCY-ADMIN", "DEFAULT-NOTIFICATIONS",
-		"DEFAULT-SECRET-STORES", "DEFAULT-CLUSTER-FEATURE-FLAGS", "DEFAULT-ADDONS",
+		"DEFAULT-SECRET-STORES", "DEFAULT-CLUSTER-FEATURE-FLAGS", "DEFAULT-ADDONS", "DEFAULT-VERIFICATION",
 	} {
 		gap := gaps[gapID]
 		for _, actionID := range gap.CanonicalActions {
