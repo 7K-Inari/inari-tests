@@ -3,7 +3,7 @@
   "status": {
     "state": "registry_confirmation_pending",
     "canonical_complete": false,
-    "summary": "Reviewed W1 actions and behavior scenarios are defined, but current audit/tenancy/other omitted PEP mappings and two default-policy assignments require parent/model confirmation. This is not a final canonical-completeness or executed-evidence claim."
+    "summary": "Reviewed W1 actions and behavior scenarios are defined, but current audit/tenancy/other omitted PEP mappings require parent/model confirmation and policy-pack/tenant-zone default mappings require W2 assignment and parent sign-off. This is not a final canonical-completeness or executed-evidence claim."
   },
   "authority": {
     "parent_task": "c29e8231-fdef-4636-ad10-2c5d359bef99",
@@ -356,7 +356,7 @@
       "source_ref": "model-spec:Initial W1 action/resource catalog"
     },
     {
-      "id": "clusters.clusters.register",
+      "id": "clusters.register",
       "domain": "organization",
       "class": "identity",
       "resources": [
@@ -577,7 +577,7 @@
       "source_ref": "model-spec:Initial W1 action/resource catalog"
     },
     {
-      "id": "clusters.clusters.kubectl",
+      "id": "clusters.kubectl",
       "domain": "clusters",
       "class": "identity",
       "resources": [
@@ -1045,7 +1045,7 @@
         "origin": "default",
         "default_definition_version": 1,
         "actions": [
-          "clusters.clusters.register",
+          "clusters.register",
           "clusters.clusters.cordon",
           "clusters.clusters.decommission"
         ]
@@ -1055,7 +1055,7 @@
         "origin": "default",
         "default_definition_version": 1,
         "actions": [
-          "clusters.clusters.kubectl"
+          "clusters.kubectl"
         ]
       },
       {
@@ -1988,7 +1988,7 @@
         "cluster feature flags"
       ],
       "canonical_actions": [
-        "clusters.clusters.register",
+        "clusters.register",
         "clusters.clusters.cordon",
         "clusters.clusters.decommission"
       ],
@@ -2005,7 +2005,7 @@
         "fresh exact-cluster kubeproxy access"
       ],
       "canonical_actions": [
-        "clusters.clusters.kubectl"
+        "clusters.kubectl"
       ],
       "pending_refs": [],
       "status": "confirmed",
@@ -2394,7 +2394,7 @@
         "IAM-PEP-POLICY-002",
         "IAM-COMP-TYPE-013"
       ],
-      "owner": "parent coordinator and model child"
+      "owner": "inari-server W2 clean-schema/default-library child"
     },
     {
       "id": "DEFAULT-TENANT-ZONES",
@@ -2418,7 +2418,7 @@
         "IAM-PEP-ZONE-002",
         "IAM-COMP-TYPE-014"
       ],
-      "owner": "parent coordinator and model child"
+      "owner": "inari-server W2 clean-schema/default-library child"
     }
   ],
   "scenarios": [
@@ -6084,7 +6084,7 @@
     },
     {
       "id": "IAM-PEP-ORG-051",
-      "title": "clusters.clusters.register on exact organization as org-admin",
+      "title": "clusters.register on exact organization as org-admin",
       "parent_refs": [
         "P16-12"
       ],
@@ -6108,7 +6108,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.register",
+        "id": "clusters.register",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -6135,7 +6135,7 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-operate@active > statement:clusters.clusters.register"
+          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-operate@active > statement:clusters.register"
         ],
         "deny_chains": [],
         "platform_publication_chains": [],
@@ -6158,7 +6158,7 @@
     },
     {
       "id": "IAM-PEP-ORG-052",
-      "title": "clusters.clusters.register on exact organization as operator",
+      "title": "clusters.register on exact organization as operator",
       "parent_refs": [
         "P16-12"
       ],
@@ -6182,7 +6182,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.register",
+        "id": "clusters.register",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -6209,7 +6209,7 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:operator-platform-team > Role:operator@active > Policy:cluster-operate@active > statement:clusters.clusters.register"
+          "RoleBinding:operator-platform-team > Role:operator@active > Policy:cluster-operate@active > statement:clusters.register"
         ],
         "deny_chains": [],
         "platform_publication_chains": [],
@@ -6232,7 +6232,7 @@
     },
     {
       "id": "IAM-PEP-ORG-053",
-      "title": "clusters.clusters.register on exact organization as editor",
+      "title": "clusters.register on exact organization as editor",
       "parent_refs": [
         "P16-12"
       ],
@@ -6256,7 +6256,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.register",
+        "id": "clusters.register",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -6304,7 +6304,7 @@
     },
     {
       "id": "IAM-PEP-ORG-054",
-      "title": "clusters.clusters.register on exact organization as viewer",
+      "title": "clusters.register on exact organization as viewer",
       "parent_refs": [
         "P16-12"
       ],
@@ -6328,7 +6328,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.register",
+        "id": "clusters.register",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -6376,7 +6376,7 @@
     },
     {
       "id": "IAM-PEP-ORG-055",
-      "title": "Explicit deny overrides default admin allow for clusters.clusters.register on organization",
+      "title": "Explicit deny overrides default admin allow for clusters.register on organization",
       "parent_refs": [
         "P16-07"
       ],
@@ -6403,7 +6403,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.register",
+        "id": "clusters.register",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -6430,10 +6430,10 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-operate@active > statement:clusters.clusters.register"
+          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-operate@active > statement:clusters.register"
         ],
         "deny_chains": [
-          "RoleBinding:admin-org-admins > Role:admin@active > Policy:custom-deny@active > statement:deny-clusters.clusters.register"
+          "RoleBinding:admin-org-admins > Role:admin@active > Policy:custom-deny@active > statement:deny-clusters.register"
         ],
         "platform_publication_chains": [],
         "organization_publication_chains": [],
@@ -11691,7 +11691,7 @@
     },
     {
       "id": "IAM-PEP-CLUSTER-016",
-      "title": "clusters.clusters.kubectl on exact cluster as org-admin",
+      "title": "clusters.kubectl on exact cluster as org-admin",
       "parent_refs": [
         "P16-12"
       ],
@@ -11716,7 +11716,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.kubectl",
+        "id": "clusters.kubectl",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -11743,7 +11743,7 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-kubectl@active > statement:clusters.clusters.kubectl"
+          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-kubectl@active > statement:clusters.kubectl"
         ],
         "deny_chains": [],
         "platform_publication_chains": [],
@@ -11766,7 +11766,7 @@
     },
     {
       "id": "IAM-PEP-CLUSTER-017",
-      "title": "clusters.clusters.kubectl on exact cluster as operator",
+      "title": "clusters.kubectl on exact cluster as operator",
       "parent_refs": [
         "P16-12"
       ],
@@ -11791,7 +11791,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.kubectl",
+        "id": "clusters.kubectl",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -11818,7 +11818,7 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:operator-platform-team > Role:operator@active > Policy:cluster-kubectl@active > statement:clusters.clusters.kubectl"
+          "RoleBinding:operator-platform-team > Role:operator@active > Policy:cluster-kubectl@active > statement:clusters.kubectl"
         ],
         "deny_chains": [],
         "platform_publication_chains": [],
@@ -11841,7 +11841,7 @@
     },
     {
       "id": "IAM-PEP-CLUSTER-018",
-      "title": "clusters.clusters.kubectl on exact cluster as editor",
+      "title": "clusters.kubectl on exact cluster as editor",
       "parent_refs": [
         "P16-12"
       ],
@@ -11866,7 +11866,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.kubectl",
+        "id": "clusters.kubectl",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -11914,7 +11914,7 @@
     },
     {
       "id": "IAM-PEP-CLUSTER-019",
-      "title": "clusters.clusters.kubectl on exact cluster as viewer",
+      "title": "clusters.kubectl on exact cluster as viewer",
       "parent_refs": [
         "P16-12"
       ],
@@ -11939,7 +11939,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.kubectl",
+        "id": "clusters.kubectl",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -11987,7 +11987,7 @@
     },
     {
       "id": "IAM-PEP-CLUSTER-020",
-      "title": "Explicit deny overrides default admin allow for clusters.clusters.kubectl on cluster",
+      "title": "Explicit deny overrides default admin allow for clusters.kubectl on cluster",
       "parent_refs": [
         "P16-07"
       ],
@@ -12015,7 +12015,7 @@
       },
       "operation": "check",
       "action": {
-        "id": "clusters.clusters.kubectl",
+        "id": "clusters.kubectl",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -12042,10 +12042,10 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-kubectl@active > statement:clusters.clusters.kubectl"
+          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-kubectl@active > statement:clusters.kubectl"
         ],
         "deny_chains": [
-          "RoleBinding:admin-org-admins > Role:admin@active > Policy:custom-deny@active > statement:deny-clusters.clusters.kubectl"
+          "RoleBinding:admin-org-admins > Role:admin@active > Policy:custom-deny@active > statement:deny-clusters.kubectl"
         ],
         "platform_publication_chains": [],
         "organization_publication_chains": [],
@@ -22648,12 +22648,12 @@
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed."
+        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed. The W2 clean-schema/default-library child owns the proposed mapping; parent acceptance is required before canonical completion."
       },
       "evidence": [
         {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
           "kind": "contract_review"
         }
       ]
@@ -22716,12 +22716,12 @@
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed."
+        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed. The W2 clean-schema/default-library child owns the proposed mapping; parent acceptance is required before canonical completion."
       },
       "evidence": [
         {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
           "kind": "contract_review"
         }
       ]
@@ -22784,12 +22784,12 @@
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "The catalog supports whole-type resources, but no default Policy or persona outcome is assigned until the pending mapping is resolved."
+        "rationale": "The catalog supports whole-type resources, but no default Policy or persona outcome is assigned until the pending mapping is resolved. The W2 clean-schema/default-library child owns the proposed mapping; parent acceptance is required before canonical completion."
       },
       "evidence": [
         {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
           "kind": "contract_review"
         }
       ]
@@ -22852,12 +22852,12 @@
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed."
+        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed. The W2 clean-schema/default-library child owns the proposed mapping; parent acceptance is required before canonical completion."
       },
       "evidence": [
         {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
           "kind": "contract_review"
         }
       ]
@@ -22920,12 +22920,12 @@
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed."
+        "rationale": "The action is in the reviewed W1 catalog, but parent §3.2 does not name its default Policy; no default-persona decision is claimed. The W2 clean-schema/default-library child owns the proposed mapping; parent acceptance is required before canonical completion."
       },
       "evidence": [
         {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
           "kind": "contract_review"
         }
       ]
@@ -22988,12 +22988,12 @@
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "The catalog supports whole-type resources, but no default Policy or persona outcome is assigned until the pending mapping is resolved."
+        "rationale": "The catalog supports whole-type resources, but no default Policy or persona outcome is assigned until the pending mapping is resolved. The W2 clean-schema/default-library child owns the proposed mapping; parent acceptance is required before canonical completion."
       },
       "evidence": [
         {
-          "owner": "parent coordinator and model child",
-          "wave": "W1",
+          "owner": "inari-server W2 clean-schema/default-library child",
+          "wave": "W2",
           "kind": "contract_review"
         }
       ]
@@ -29982,7 +29982,7 @@
       ],
       "registry_gap_refs": [],
       "setup": {
-        "summary": "A fresh exact-cluster clusters.clusters.kubectl check allows the proxy request, but no confirmed ClusterAccessGrant binds the user team.",
+        "summary": "A fresh exact-cluster clusters.kubectl check allows the proxy request, but no confirmed ClusterAccessGrant binds the user team.",
         "fixtures": [
           "org-a",
           "persona-org-admin",
@@ -30001,7 +30001,7 @@
       },
       "operation": "kubectl",
       "action": {
-        "id": "clusters.clusters.kubectl",
+        "id": "clusters.kubectl",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -30028,7 +30028,7 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-kubectl@active > statement:clusters.clusters.kubectl"
+          "RoleBinding:admin-org-admins > Role:admin@active > Policy:cluster-kubectl@active > statement:clusters.kubectl"
         ],
         "deny_chains": [],
         "platform_publication_chains": [],
@@ -30071,7 +30071,7 @@
       },
       "operation": "kubectl",
       "action": {
-        "id": "clusters.clusters.kubectl",
+        "id": "clusters.kubectl",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -30474,7 +30474,7 @@
       ],
       "registry_gap_refs": [],
       "setup": {
-        "summary": "A registering operator holds clusters.clusters.register but not cluster-access confirmation; default team/profile grants remain proposals and no materialized binding exists.",
+        "summary": "A registering operator holds clusters.register but not cluster-access confirmation; default team/profile grants remain proposals and no materialized binding exists.",
         "fixtures": [
           "org-a",
           "persona-registering-operator",
@@ -30492,7 +30492,7 @@
       },
       "operation": "register",
       "action": {
-        "id": "clusters.clusters.register",
+        "id": "clusters.register",
         "class": "identity",
         "pending_ref": "",
         "operation_name": ""
@@ -30519,13 +30519,13 @@
       },
       "provenance": {
         "identity_chains": [
-          "RoleBinding:operator-platform-team > Role:operator@active > Policy:cluster-operate@active > statement:clusters.clusters.register"
+          "RoleBinding:operator-platform-team > Role:operator@active > Policy:cluster-operate@active > statement:clusters.register"
         ],
         "deny_chains": [],
         "platform_publication_chains": [],
         "organization_publication_chains": [],
         "source_revision": "",
-        "rationale": "A registering operator holds clusters.clusters.register but not cluster-access confirmation; default team/profile grants remain proposals and no materialized binding exists."
+        "rationale": "A registering operator holds clusters.register but not cluster-access confirmation; default team/profile grants remain proposals and no materialized binding exists."
       },
       "evidence": [
         {

@@ -446,6 +446,16 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 		}
 		actions[action.ID] = action
 	}
+	for _, required := range []string{"clusters.kubectl", "clusters.register"} {
+		if _, ok := actions[required]; !ok {
+			return fmt.Errorf("parent canonical action %s is required", required)
+		}
+	}
+	for _, superseded := range []string{"clusters.clusters.kubectl", "clusters.clusters.register"} {
+		if _, ok := actions[superseded]; ok {
+			return fmt.Errorf("superseded model action %s must not be retained as an alias", superseded)
+		}
+	}
 	if actions["catalog.items.publish"].Class != "publication" || actions["templates.templates.publish"].Class != "publication" {
 		return fmt.Errorf("publication actions must remain compiler-only")
 	}
@@ -508,6 +518,12 @@ func validateIAMAcceptanceMatrix(matrix *iamAcceptanceMatrix) error {
 	gaps := map[string]iamRegistryGap{}
 	for _, gap := range matrix.RegistryGaps {
 		gaps[gap.ID] = gap
+		switch {
+		case strings.HasPrefix(gap.ID, "DEFAULT-") && gap.Owner != "inari-server W2 clean-schema/default-library child":
+			return fmt.Errorf("default-library gap %s has incorrect W2 owner %q", gap.ID, gap.Owner)
+		case strings.HasPrefix(gap.ID, "REGISTRY-") && gap.Owner != "parent coordinator and model child":
+			return fmt.Errorf("registry gap %s has incorrect coordinator owner %q", gap.ID, gap.Owner)
+		}
 		for _, actionID := range gap.CanonicalActions {
 			if _, ok := actions[actionID]; !ok {
 				return fmt.Errorf("registry gap %s references unknown action %s", gap.ID, actionID)

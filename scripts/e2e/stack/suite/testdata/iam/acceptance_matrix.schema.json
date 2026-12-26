@@ -373,7 +373,7 @@
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         },
-        "owner": { "const": "parent coordinator and model child" }
+        "owner": { "type": "string", "minLength": 1 }
       }
     },
     "scenario": {

@@ -44,8 +44,12 @@ and intended evidence owners.
 The matrix currently reports `registry_confirmation_pending` for audit and other
 current surfaces whose canonical mapping is not established by the reviewed
 catalog. These are explicit coordination gaps, not invented action names or
-completed coverage. Every parent-plan acceptance bullet `P16-01` through
-`P16-25` has scenario references or a named pending W7 evidence item.
+completed coverage. The parent coordinator and model child own `REGISTRY-*`
+mapping evidence. The future W2 clean-schema/default-library child owns the
+`DEFAULT-POLICY-PACKS` and `DEFAULT-TENANT-ZONES` mapping proposals under parent
+§3.2's one-resource-family rule; both still require parent acceptance. Every
+parent-plan acceptance bullet `P16-01` through `P16-25` has scenario references
+or a named pending W7 evidence item.
 
 Run the offline checks from `scripts/e2e/stack`:
 

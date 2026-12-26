@@ -12,19 +12,19 @@ Publication-filtered domain candidates precede bounded identity Check/BatchCheck
 
 ## Registry-confirmation-pending inventory
 
-| Gap | Domain | Required surfaces |
-|---|---|---|
-| `REGISTRY-AUDIT` | audit | audit-event list, filtered query, and export authorization |
-| `REGISTRY-TENANCY-MEMBERS` | tenancy members | member invitation, removal, and team-membership administration |
-| `REGISTRY-TENANCY-TEAMS` | tenancy teams | team create, update, delete, and guarded references |
-| `REGISTRY-TENANCY-IDENTITY` | tenant identity | OIDC client and identity-provider administration |
-| `REGISTRY-NOTIFICATIONS` | notifications | notification read and channel/rule administration |
-| `REGISTRY-SECRET-STORES` | secret stores | secret-store read/list and administration |
-| `REGISTRY-CLUSTER-FEATURE-FLAGS` | cluster feature flags | exact-cluster kubectl_access.enabled write authorization |
-| `REGISTRY-ADDONS` | addons | addon list/read/adopt/update/enable/prune PEP mapping |
-| `REGISTRY-VERIFICATION` | artifact verification | catalog verification endpoint PEP mapping while trust/signature controls remain independent |
-| `DEFAULT-POLICY-PACKS` | policy packs | policy-pack read/list/manage and distribution administration |
-| `DEFAULT-TENANT-ZONES` | tenant zones | tenant-zone read/list/vend/close administration |
+| Gap | Domain | Sign-off owner | Required surfaces |
+|---|---|---|---|
+| `REGISTRY-AUDIT` | audit | Parent coordinator and model child | audit-event list, filtered query, and export authorization |
+| `REGISTRY-TENANCY-MEMBERS` | tenancy members | Parent coordinator and model child | member invitation, removal, and team-membership administration |
+| `REGISTRY-TENANCY-TEAMS` | tenancy teams | Parent coordinator and model child | team create, update, delete, and guarded references |
+| `REGISTRY-TENANCY-IDENTITY` | tenant identity | Parent coordinator and model child | OIDC client and identity-provider administration |
+| `REGISTRY-NOTIFICATIONS` | notifications | Parent coordinator and model child | notification read and channel/rule administration |
+| `REGISTRY-SECRET-STORES` | secret stores | Parent coordinator and model child | secret-store read/list and administration |
+| `REGISTRY-CLUSTER-FEATURE-FLAGS` | cluster feature flags | Parent coordinator and model child | exact-cluster kubectl_access.enabled write authorization |
+| `REGISTRY-ADDONS` | addons | Parent coordinator and model child | addon list/read/adopt/update/enable/prune PEP mapping |
+| `REGISTRY-VERIFICATION` | artifact verification | Parent coordinator and model child | catalog verification endpoint PEP mapping while trust/signature controls remain independent |
+| `DEFAULT-POLICY-PACKS` | policy packs | W2 clean-schema/default-library child; parent acceptance required | policy-pack read/list/manage and distribution administration |
+| `DEFAULT-TENANT-ZONES` | tenant zones | W2 clean-schema/default-library child; parent acceptance required | tenant-zone read/list/vend/close administration |
 
 ## Scenario execution checklist
 
@@ -83,11 +83,11 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-ORG-048` — templates.resource_policies.apply on exact organization as editor. **Expected:** deny.
 - [ ] `IAM-PEP-ORG-049` — templates.resource_policies.apply on exact organization as viewer. **Expected:** deny.
 - [ ] `IAM-PEP-ORG-050` — Explicit deny overrides default admin allow for templates.resource_policies.apply on organization. **Expected:** deny.
-- [ ] `IAM-PEP-ORG-051` — clusters.clusters.register on exact organization as org-admin. **Expected:** allow.
-- [ ] `IAM-PEP-ORG-052` — clusters.clusters.register on exact organization as operator. **Expected:** allow.
-- [ ] `IAM-PEP-ORG-053` — clusters.clusters.register on exact organization as editor. **Expected:** deny.
-- [ ] `IAM-PEP-ORG-054` — clusters.clusters.register on exact organization as viewer. **Expected:** deny.
-- [ ] `IAM-PEP-ORG-055` — Explicit deny overrides default admin allow for clusters.clusters.register on organization. **Expected:** deny.
+- [ ] `IAM-PEP-ORG-051` — clusters.register on exact organization as org-admin. **Expected:** allow.
+- [ ] `IAM-PEP-ORG-052` — clusters.register on exact organization as operator. **Expected:** allow.
+- [ ] `IAM-PEP-ORG-053` — clusters.register on exact organization as editor. **Expected:** deny.
+- [ ] `IAM-PEP-ORG-054` — clusters.register on exact organization as viewer. **Expected:** deny.
+- [ ] `IAM-PEP-ORG-055` — Explicit deny overrides default admin allow for clusters.register on organization. **Expected:** deny.
 - [ ] `IAM-PEP-ORG-056` — cloud_accounts.register on exact organization as org-admin. **Expected:** allow.
 - [ ] `IAM-PEP-ORG-057` — cloud_accounts.register on exact organization as operator. **Expected:** allow.
 - [ ] `IAM-PEP-ORG-058` — cloud_accounts.register on exact organization as editor. **Expected:** deny.
@@ -166,11 +166,11 @@ a linked passing result from that owner; definition-only validation never checks
 - [ ] `IAM-PEP-CLUSTER-013` — clusters.clusters.decommission on exact cluster as editor. **Expected:** deny.
 - [ ] `IAM-PEP-CLUSTER-014` — clusters.clusters.decommission on exact cluster as viewer. **Expected:** deny.
 - [ ] `IAM-PEP-CLUSTER-015` — Explicit deny overrides default admin allow for clusters.clusters.decommission on cluster. **Expected:** deny.
-- [ ] `IAM-PEP-CLUSTER-016` — clusters.clusters.kubectl on exact cluster as org-admin. **Expected:** allow.
-- [ ] `IAM-PEP-CLUSTER-017` — clusters.clusters.kubectl on exact cluster as operator. **Expected:** allow.
-- [ ] `IAM-PEP-CLUSTER-018` — clusters.clusters.kubectl on exact cluster as editor. **Expected:** deny.
-- [ ] `IAM-PEP-CLUSTER-019` — clusters.clusters.kubectl on exact cluster as viewer. **Expected:** deny.
-- [ ] `IAM-PEP-CLUSTER-020` — Explicit deny overrides default admin allow for clusters.clusters.kubectl on cluster. **Expected:** deny.
+- [ ] `IAM-PEP-CLUSTER-016` — clusters.kubectl on exact cluster as org-admin. **Expected:** allow.
+- [ ] `IAM-PEP-CLUSTER-017` — clusters.kubectl on exact cluster as operator. **Expected:** allow.
+- [ ] `IAM-PEP-CLUSTER-018` — clusters.kubectl on exact cluster as editor. **Expected:** deny.
+- [ ] `IAM-PEP-CLUSTER-019` — clusters.kubectl on exact cluster as viewer. **Expected:** deny.
+- [ ] `IAM-PEP-CLUSTER-020` — Explicit deny overrides default admin allow for clusters.kubectl on cluster. **Expected:** deny.
 - [ ] `IAM-PEP-CLUSTER-021` — clusters.access_grants.review on exact cluster as org-admin. **Expected:** allow.
 - [ ] `IAM-PEP-CLUSTER-022` — clusters.access_grants.review on exact cluster as operator. **Expected:** allow.
 - [ ] `IAM-PEP-CLUSTER-023` — clusters.access_grants.review on exact cluster as editor. **Expected:** deny.
