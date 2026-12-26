@@ -29146,7 +29146,7 @@
         "organization_publication_chains": [
           "default-organization-template-publication"
         ],
-        "source_revision": "",
+        "source_revision": "inventory-rev-1",
         "rationale": "Typed live-inventory selection uses reviewed fields and returns bounded current matches with a snapshot hash."
       },
       "evidence": [
@@ -29225,7 +29225,7 @@
         "organization_publication_chains": [
           "default-organization-catalog-publication"
         ],
-        "source_revision": "",
+        "source_revision": "inventory-rev-1",
         "rationale": "Typed live-inventory selection uses reviewed fields and returns bounded current matches with a snapshot hash."
       },
       "evidence": [
@@ -29300,7 +29300,7 @@
         "organization_publication_chains": [
           "default-organization-catalog-publication"
         ],
-        "source_revision": "",
+        "source_revision": "inventory-rev-1",
         "rationale": "Typed live-inventory selection uses reviewed fields and returns bounded current matches with a snapshot hash."
       },
       "evidence": [
@@ -29376,7 +29376,7 @@
         "organization_publication_chains": [
           "default-organization-catalog-publication"
         ],
-        "source_revision": "",
+        "source_revision": "inventory-rev-1",
         "rationale": "Typed live-inventory selection uses reviewed fields and returns bounded current matches with a snapshot hash."
       },
       "evidence": [
@@ -29520,7 +29520,7 @@
         "deny_chains": [],
         "platform_publication_chains": [],
         "organization_publication_chains": [],
-        "source_revision": "",
+        "source_revision": "inventory-rev-1",
         "rationale": "A source snapshot is absent or its generation is stale; plan/reconciliation reports that state instead of treating an empty page as a healthy complete match set."
       },
       "evidence": [
@@ -29543,6 +29543,7 @@
         "fixtures": [
           "org-a",
           "persona-org-admin",
+          "inventory-rev-1",
           "inventory-rev-2",
           "proposed-bundle"
         ],
@@ -29592,7 +29593,7 @@
         "deny_chains": [],
         "platform_publication_chains": [],
         "organization_publication_chains": [],
-        "source_revision": "",
+        "source_revision": "inventory-rev-1 -> inventory-rev-2",
         "rationale": "Inventory changes after plan but before apply; apply revalidates matches and returns the pinned conflict."
       },
       "evidence": [
@@ -29665,7 +29666,7 @@
         "deny_chains": [],
         "platform_publication_chains": [],
         "organization_publication_chains": [],
-        "source_revision": "",
+        "source_revision": "inventory-rev-2",
         "rationale": "A selector exceeds the registry work or match budget during a multi-document apply; no desired state is partially persisted."
       },
       "evidence": [
@@ -32681,7 +32682,7 @@
       "expected": {
         "identity_decision": "allow",
         "publication_decision": "not_applicable",
-        "control_plane_decision": "allow",
+        "control_plane_decision": "deny",
         "native_kubernetes_decision": "not_applicable",
         "non_iam_safety_decision": "not_applicable",
         "operation_outcome": "reject",
