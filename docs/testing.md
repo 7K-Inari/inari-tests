@@ -30,3 +30,36 @@ No nightly/weekly product schedules, kind clusters, HA/disruption suites,
 quarantine lifecycle, visual baselines, chaos, suspended reset, or duplicate
 diagnostics pipeline are maintained here. Deferred component assets remain
 opt-in in their owning repositories or recoverable from history.
+
+## Resource-oriented IAM acceptance contract
+
+The reusable IAM permission/publication contract lives in
+`scripts/e2e/stack/suite/testdata/iam/acceptance_matrix.json`, with its Draft
+2020-12 schema in `acceptance_matrix.schema.json` and reviewer execution
+checklist in `checklist.md`. It records the reviewed W1 action/resource catalog,
+default Policies/Roles/RoleBindings, the read-only legacy-to-canonical PEP
+inventory, layered identity/publication/Kubernetes/safety decisions, provenance,
+and intended evidence owners.
+
+The W1 registry inventory is complete, including organization-scoped
+`verification.suites.read` and sensitive/high-risk `verification.suites.manage`.
+There is no `verification_suite` object or catalog-item verification target.
+The matrix reports `default_confirmation_pending` because the future W2
+clean-schema/default-library child must propose and the parent must accept all
+`DEFAULT-*` mappings: `DEFAULT-POLICY-PACKS`, `DEFAULT-TENANT-ZONES`,
+`DEFAULT-AUDIT`, `DEFAULT-TENANCY-ADMIN`, `DEFAULT-NOTIFICATIONS`,
+`DEFAULT-SECRET-STORES`, `DEFAULT-CLUSTER-FEATURE-FLAGS`, `DEFAULT-ADDONS`, and
+`DEFAULT-VERIFICATION`. Pending default-persona rows are not allow/deny evidence.
+Every parent-plan acceptance bullet `P16-01` through `P16-25` has scenario
+references or a named pending W7 evidence item.
+
+Run the offline checks from `scripts/e2e/stack`:
+
+```sh
+go test ./suite -run '^TestIAMAcceptance' -count=1
+```
+
+`make test-e2e-unit` also discovers these tests. Passing validation proves only
+schema, semantic, coverage, and checklist parity. It does not execute a live
+scenario, reset an environment, accept a pending default-policy mapping, or satisfy
+any downstream design, load, recovery, UI, CLI, or production evidence gate.

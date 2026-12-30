@@ -1,0 +1,599 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://inari.io/schemas/iam-acceptance-matrix.json",
+  "title": "Inari resource-oriented IAM acceptance matrix",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "authority",
+    "resource_types",
+    "action_contracts",
+    "default_library",
+    "personas",
+    "fixtures",
+    "legacy_pep_inventory",
+    "registry_gaps",
+    "scenarios",
+    "traceability"
+  ],
+  "properties": {
+    "schema_version": { "const": "inari.iam-acceptance/v1" },
+    "status": { "$ref": "#/$defs/status" },
+    "authority": { "$ref": "#/$defs/authority" },
+    "resource_types": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/resourceType" }
+    },
+    "action_contracts": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/actionContract" }
+    },
+    "default_library": { "$ref": "#/$defs/defaultLibrary" },
+    "personas": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/persona" }
+    },
+    "fixtures": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/fixture" }
+    },
+    "legacy_pep_inventory": {
+      "type": "array",
+      "minItems": 21,
+      "items": { "$ref": "#/$defs/legacyPEP" }
+    },
+    "registry_gaps": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/registryGap" }
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/scenario" }
+    },
+    "traceability": {
+      "type": "array",
+      "minItems": 25,
+      "maxItems": 25,
+      "items": { "$ref": "#/$defs/traceability" }
+    }
+  },
+  "$defs": {
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "registry_inventory_complete", "canonical_complete", "summary"],
+      "properties": {
+        "state": { "enum": ["canonical", "registry_confirmation_pending", "default_confirmation_pending"] },
+        "registry_inventory_complete": { "type": "boolean" },
+        "canonical_complete": { "type": "boolean" },
+        "summary": { "type": "string", "minLength": 1 }
+      }
+    },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parent_task",
+        "parent_plan",
+        "parent_sections",
+        "registry_task",
+        "registry_spec",
+        "registry_section"
+      ],
+      "properties": {
+        "parent_task": { "const": "c29e8231-fdef-4636-ad10-2c5d359bef99" },
+        "parent_plan": { "const": "SaaS resource-oriented IAM architecture" },
+        "parent_sections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "registry_task": { "const": "c0131012-f1b2-477f-84cb-e6ca28a76783" },
+        "registry_spec": { "const": "69a207ac-fab4-4b0d-9e8d-e127a95b3fc7" },
+        "registry_section": { "const": "Initial W1 action/resource catalog" }
+      }
+    },
+    "parentRef": { "pattern": "^P16-(0[1-9]|1[0-9]|2[0-5])$", "type": "string" },
+    "resourceType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "openfga_type", "parents", "whole_type", "selector_fields"],
+      "properties": {
+        "kind": { "type": "string", "pattern": "^[a-z][a-z_]*$" },
+        "openfga_type": { "type": "string", "pattern": "^[a-z][a-z_]*$" },
+        "parents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/parent" }
+        },
+        "whole_type": { "type": "boolean" },
+        "selector_fields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["source", "sourceId", "capabilityRef", "clusterId", "category", "trustTier"]
+          }
+        }
+      }
+    },
+    "parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "purpose"],
+      "properties": {
+        "kind": { "type": "string", "pattern": "^[a-z][a-z_]*$" },
+        "purpose": { "enum": ["structural", "publication"] }
+      }
+    },
+    "actionContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "domain",
+        "class",
+        "resources",
+        "sensitive",
+        "high_risk_eligible",
+        "default_policy",
+        "registry_status",
+        "source_ref"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$" },
+        "domain": { "type": "string", "minLength": 1 },
+        "class": { "enum": ["identity", "publication"] },
+        "resources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z_]*$" }
+        },
+        "sensitive": { "type": "boolean" },
+        "high_risk_eligible": { "type": "boolean" },
+        "default_policy": { "type": ["string", "null"] },
+        "registry_status": { "const": "confirmed" },
+        "source_ref": {
+          "enum": [
+            "model-spec:Initial W1 action/resource catalog",
+            "parent-adjudication:expanded reviewed registry",
+            "parent-adjudication:verification-suite resolution"
+          ]
+        }
+      }
+    },
+    "defaultLibrary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policies",
+        "roles",
+        "role_bindings",
+        "resource_policies",
+        "cluster_access_grant_proposals"
+      ],
+      "properties": {
+        "policies": {
+          "type": "array",
+          "minItems": 24,
+          "maxItems": 24,
+          "items": { "$ref": "#/$defs/defaultPolicy" }
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/defaultRole" }
+        },
+        "role_bindings": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/defaultRoleBinding" }
+        },
+        "resource_policies": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/defaultResourcePolicy" }
+        },
+        "cluster_access_grant_proposals": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/grantProposal" }
+        }
+      }
+    },
+    "defaultPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "origin", "default_definition_version", "actions"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z-]*$" },
+        "origin": { "const": "default" },
+        "default_definition_version": { "const": 1 },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "defaultRole": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "display_name", "policy_refs"],
+      "properties": {
+        "name": { "enum": ["admin", "operator", "editor", "viewer"] },
+        "display_name": { "type": "string", "minLength": 1 },
+        "policy_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z-]*$" }
+        }
+      }
+    },
+    "defaultRoleBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "role_ref", "team"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "role_ref": { "enum": ["admin", "operator", "editor", "viewer"] },
+        "team": { "enum": ["org-admins", "platform-team", "developers", "viewers"] }
+      }
+    },
+    "defaultResourcePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "ownership", "action", "resource_kind"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "ownership": { "const": "organization" },
+        "action": { "enum": ["catalog.items.publish", "templates.templates.publish"] },
+        "resource_kind": { "enum": ["catalog_item", "template"] }
+      }
+    },
+    "grantProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["team", "profile", "initially_active"],
+      "properties": {
+        "team": { "enum": ["org-admins", "platform-team", "developers", "viewers"] },
+        "profile": { "enum": ["admin", "operator", "editor", "viewer"] },
+        "initially_active": { "const": false }
+      }
+    },
+    "persona": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "subject", "organization", "teams", "default_role", "authentication"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z-]*$" },
+        "subject": { "type": "string", "minLength": 1 },
+        "organization": { "type": "string", "minLength": 1 },
+        "teams": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default_role": { "type": ["string", "null"] },
+        "authentication": { "enum": ["user", "ci", "agent", "none"] }
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "description", "attributes"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "kind": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "attributes": { "type": "object" }
+      }
+    },
+    "legacyPEP": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "current_slug",
+        "current_surfaces",
+        "canonical_actions",
+        "pending_refs",
+        "status",
+        "source"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^LEGACY-[A-Z0-9-]+$" },
+        "current_slug": { "type": "string", "minLength": 1 },
+        "current_surfaces": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "canonical_actions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "pending_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "status": { "enum": ["confirmed", "partial", "registry_confirmation_pending"] },
+        "source": { "const": "inari-server/internal/authz/permissions.go and read-only domain call-site inventory" }
+      }
+    },
+    "registryGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "domain",
+        "current_slugs",
+        "required_surfaces",
+        "canonical_actions",
+        "status",
+        "parent_refs",
+        "scenario_ids",
+        "owner"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(REGISTRY|DEFAULT)-[A-Z0-9-]+$" },
+        "domain": { "type": "string", "minLength": 1 },
+        "current_slugs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "required_surfaces": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "canonical_actions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "status": { "enum": ["registry_confirmation_pending", "default_confirmation_pending"] },
+        "parent_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/parentRef" }
+        },
+        "scenario_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "owner": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "parent_refs",
+        "registry_gap_refs",
+        "setup",
+        "actor",
+        "operation",
+        "action",
+        "resource",
+        "expected",
+        "provenance",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^IAM-[A-Z0-9]+(?:-[A-Z0-9]+)*-[0-9]{3}$"
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "parent_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/parentRef" }
+        },
+        "registry_gap_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "setup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["summary", "fixtures", "mutations"],
+          "properties": {
+            "summary": { "type": "string", "minLength": 1 },
+            "fixtures": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "mutations": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["persona", "organization", "subject", "teams"],
+          "properties": {
+            "persona": { "type": "string", "minLength": 1 },
+            "organization": { "type": "string", "minLength": 1 },
+            "subject": { "type": "string", "minLength": 1 },
+            "teams": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "operation": { "type": "string", "minLength": 1 },
+        "action": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "class", "pending_ref", "operation_name"],
+          "properties": {
+            "id": { "type": "string" },
+            "class": { "enum": ["identity", "publication", "not_applicable"] },
+            "pending_ref": { "type": "string" },
+            "operation_name": { "type": "string" }
+          }
+        },
+        "resource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["logical_kind", "selection", "fixture", "irn", "selector", "cluster_id"],
+          "properties": {
+            "logical_kind": { "type": "string", "pattern": "^[a-z][a-z_]*$" },
+            "selection": { "enum": ["exact", "whole_type", "typed"] },
+            "fixture": { "type": "string" },
+            "irn": { "type": "string" },
+            "selector": { "type": "object" },
+            "cluster_id": { "type": "string" }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "identity_decision",
+            "publication_decision",
+            "control_plane_decision",
+            "native_kubernetes_decision",
+            "non_iam_safety_decision",
+            "operation_outcome",
+            "freshness",
+            "approval",
+            "error_code",
+            "http_status"
+          ],
+          "properties": {
+            "identity_decision": { "$ref": "#/$defs/decision" },
+            "publication_decision": { "$ref": "#/$defs/decision" },
+            "control_plane_decision": { "$ref": "#/$defs/decision" },
+            "native_kubernetes_decision": { "$ref": "#/$defs/decision" },
+            "non_iam_safety_decision": { "$ref": "#/$defs/decision" },
+            "operation_outcome": { "type": "string", "minLength": 1 },
+            "freshness": { "enum": ["cached", "fresh", "not_applicable", "pending"] },
+            "approval": {
+              "enum": ["not_required", "required", "optional_disabled", "not_applicable", "pending"]
+            },
+            "error_code": { "type": "string" },
+            "http_status": { "type": "integer", "minimum": 0, "maximum": 599 }
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "identity_chains",
+            "deny_chains",
+            "platform_publication_chains",
+            "organization_publication_chains",
+            "source_revision",
+            "rationale"
+          ],
+          "properties": {
+            "identity_chains": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "deny_chains": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "platform_publication_chains": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "organization_publication_chains": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "source_revision": { "type": "string" },
+            "rationale": { "type": "string", "minLength": 1 }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    },
+    "decision": {
+      "enum": ["allow", "deny", "not_applicable", "not_evaluated", "pending"]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "wave", "kind"],
+      "properties": {
+        "owner": { "type": "string", "minLength": 1 },
+        "wave": { "enum": ["W1", "W2", "W3", "W4", "W5", "W6", "W7"] },
+        "kind": { "enum": ["unit", "integration", "e2e", "static", "contract_review"] }
+      }
+    },
+    "traceability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parent_id", "summary", "scenario_ids", "later_evidence"],
+      "properties": {
+        "parent_id": { "$ref": "#/$defs/parentRef" },
+        "summary": { "type": "string", "minLength": 1 },
+        "scenario_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "later_evidence": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/laterEvidence" }
+        }
+      }
+    },
+    "laterEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "owner", "description", "status"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^W7-[A-Z0-9-]+$" },
+        "owner": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "status": { "const": "pending" }
+      }
+    }
+  }
+}
