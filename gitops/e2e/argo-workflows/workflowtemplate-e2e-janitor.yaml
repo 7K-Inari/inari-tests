@@ -3,9 +3,9 @@
 # contract invariant 6, plan C11). Runs as the e2e-janitor CronWorkflow;
 # manual reaps: argo submit --from workflowtemplate/e2e-janitor -n inari-e2e.
 #
-# Algorithm (TWO identities — inari-server authorizeLifecycleApprover: "the
-# requester may never decide their own request", and limbo/frozen orgs are
-# only reachable by a platform org_creator, i.e. a platform-admins member):
+# Algorithm (TWO identities — the requester may never decide their own
+# request, and lifecycle approval remains available through the separate
+# platform org_creator check, i.e. a platform-admins member):
 #   0. request decommissions as dev-admin (platform-admins), APPROVE them as
 #      e2e-ops (the dedicated second platform-admins identity — personas must
 #      never join that group; live-verified 2026-11-06: same-identity decide
@@ -142,9 +142,9 @@ spec:
                 -H 'Content-Type: application/json' \
                 -d '{"approve":true,"reason":"janitor reap"}' >/dev/null || {
                   echo "  approval $APPROVAL failed for $slug" >&2; FAILED=1; continue; }
-              # Poll until the org disappears (async teardown). Note: while
-              # deleting, GET returns 403 for dev-admin (the freeze sweeps the
-              # org's FGA tuples), NOT 404 — only teardown completion gives 404.
+              # Poll until the org disappears (async teardown). While deletion
+              # is pending, ordinary organization reads may be denied; only
+              # teardown completion proves the org is gone.
               i=0
               while [ $i -lt 30 ]; do
                 code=$(curl -s -o /dev/null -w '%{http_code}' "$API/tenants/$slug" -H "$AUTH" || true)

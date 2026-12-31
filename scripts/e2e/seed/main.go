@@ -17,11 +17,10 @@
 //     the E2E_*_PASSWORD contract variables — the Vault-backed
 //     inari-e2e-personas secret on the live env), each joined to the
 //     tenant's KC organization so the organization:* scope works.
-//  4. Role assignment THROUGH THE INARI-SERVER API
-//     (PUT /api/v1/tenants/{org}/members/{subject} {roleId}) — never KC
-//     groups, never direct DB — so seeding exercises the real membership
-//     path. A broken roles/members API fails the seed loudly: P0-class
-//     signal, not a seed bug.
+//  4. Pure team membership THROUGH THE INARI-SERVER API
+//     (PUT /api/v1/tenants/{org}/members/{subject} {teams}) — never direct
+//     DB — so seeding exercises the real invitation path. IAM RoleBindings
+//     remain independent default documents. A broken members API fails loudly.
 //  5. The default tenant + cluster records and the default git-config, plus
 //     the git write-path proof (reconcile → git-daemon ls-remote) when
 //     E2E_GIT_URL is set.
@@ -34,9 +33,10 @@
 // the seed never writes one.
 //
 // Persona rules (authoritative in scripts/e2e/ui/README.md): specs must
-// never mutate e2e-operator/e2e-editor/e2e-viewer assignments or dev-admin;
-// e2e-member is owned by the role-lifecycle spec which must restore it
-// role-less — the seed warns on a leak but never repairs spec state.
+// never mutate e2e-operator/e2e-editor/e2e-viewer team assignments or
+// dev-admin; e2e-member must remain team-less — the seed warns on a leak but
+// never repairs spec state. Workflow runs use e2e-<workflow-uid> tenants so
+// the retained pre-ModelV2 e2e-org and other runs are never reset.
 //
 // Besides the personas the seed converges ONE non-persona identity:
 // e2e-ops (E2E_OPS_USER/E2E_OPS_PASSWORD), a platform-admins member used by
@@ -118,7 +118,7 @@ func loadConfig() (config, error) {
 		}
 	}
 	cfg.TenantName = envOr("E2E_TENANT_NAME", "E2E Org")
-	cfg.TenantSlug = envOr("E2E_TENANT_SLUG", envOr("TENANT", "e2e-org"))
+	cfg.TenantSlug = resolveTenantSlug(envOr("E2E_TENANT_SLUG", envOr("TENANT", "e2e-org")), os.Getenv("E2E_RUN_ID"))
 	cfg.GitURL = os.Getenv("E2E_GIT_URL")
 	cfg.AgentNamespace = envOr("E2E_AGENT_NAMESPACE", "inari-system")
 	cfg.User = envOr("E2E_USER", "dev-admin")
@@ -306,9 +306,24 @@ func run() error {
 		logf("%s joined KC organization %s", p.Username, cfg.TenantSlug)
 	}
 
-	// --- C: role assignments via the inari-server API (P0 signal) ---------
-	if err := ensureRoleAssignments(api, userIDs, cfg.TenantSlug); err != nil {
+	// --- C: pure team invitations via the inari-server API (P0 signal) ---
+	if err := ensureTeamAssignments(api, userIDs, cfg.TenantSlug); err != nil {
 		return err
+	}
+
+	// --- C: second run-scoped organization for two-org isolation ----------
+	tenantB := cfg.TenantSlug + "-b"
+	orgKCIDB, err := ensureTenant(api, tenantB, cfg.TenantName+" B")
+	if err != nil {
+		return fmt.Errorf("ensuring isolation tenant: %w", err)
+	}
+	for _, p := range Personas {
+		if err := kc.JoinOrganization(at, orgKCIDB, userIDs[p.Username]); err != nil {
+			return fmt.Errorf("joining %s to isolation organization: %w", p.Username, err)
+		}
+	}
+	if err := ensureTeamAssignments(api, userIDs, tenantB); err != nil {
+		return fmt.Errorf("seeding isolation tenant memberships: %w", err)
 	}
 
 	// --- B2: cluster registration (agent install is env-prep's job) -------
@@ -385,6 +400,7 @@ func run() error {
 			"namespace":       cfg.Namespace,
 			"toolbox":         cfg.ToolboxName,
 			"tenant":          cfg.TenantSlug,
+			"tenant_b":        tenantB,
 			"kc_uid":          devAdminID,
 			"org_kc_id":       orgKCID,
 			"cluster_id":      clusterID,
@@ -589,46 +605,44 @@ func ensureCluster(api *API, tenant string) (clusterID, orgID string, err error)
 		return nil
 	})
 	if err != nil {
-		return "", "", fmt.Errorf("cluster registration (clusters_register FGA tuple): %w", err)
+		return "", "", fmt.Errorf("cluster registration (clusters.register): %w", err)
 	}
 	return clusterID, orgID, nil
 }
 
-// ensureRoleAssignments grants the persona roles through the real
-// membership API. Bounded poll: PUT returns 404 until the server's users
-// projection has observed the KC org join (OrgTeamSync interval). Any other
-// error fails fast — a broken membership API is a P0-class signal.
-func ensureRoleAssignments(api *API, userIDs map[string]string, tenant string) error {
-	roles, err := api.ListRoles(tenant)
-	if err != nil {
-		return fmt.Errorf("GET /tenants/%s/roles failed: %w", tenant, err)
-	}
-	roleIDs, err := requireBuiltinRoles(roles)
-	if err != nil {
-		return err
-	}
-
+// ensureTeamAssignments grants pure team membership through the real
+// invitation API. Bounded poll: PUT can return 404 while the user projection
+// catches up or 403 while the ModelV2 default projection converges. Persistent
+// failures surface at the deadline; other errors fail immediately.
+func ensureTeamAssignments(api *API, userIDs map[string]string, tenant string) error {
 	return poll(120*time.Second, 5*time.Second, func() error {
+		teams, err := api.ListTeams(tenant)
+		if err != nil {
+			return fmt.Errorf("GET /tenants/%s/teams failed: %w", tenant, err)
+		}
+		if err := requireDefaultTeams(teams); err != nil {
+			return err
+		}
 		members, err := api.ListMembers(tenant)
 		if err != nil {
 			return fmt.Errorf("GET /tenants/%s/members failed: %w", tenant, err)
 		}
-		plan := planRoleAssignments(Personas, userIDs, members)
+		plan := planTeamAssignments(Personas, userIDs, members)
 		for _, s := range plan.Skipped {
-			logf("%s: role already assigned — skipped", s)
+			logf("%s: team membership already present — skipped", s)
 		}
 		if plan.MemberLeak != nil {
-			logf("WARNING: e2e-member holds roles %v — a spec leaked a role assignment; the role-lifecycle spec must restore e2e-member to role-less", plan.MemberLeak)
+			logf("WARNING: e2e-member holds teams %v — a spec leaked a membership; restore e2e-member to team-less", plan.MemberLeak)
 		}
 		for _, a := range plan.Assignments {
-			if err := api.AssignRole(tenant, a.UserID, roleIDs[a.Role]); err != nil {
+			if err := api.InviteMember(tenant, a.UserID, []string{a.Team}); err != nil {
 				var se *StatusError
-				if errors.As(err, &se) && se.Status == 404 {
-					return err // projection lag — keep polling until the deadline
+				if errors.As(err, &se) && (se.Status == 404 || se.Status == 403) {
+					return err // membership/projection lag — keep polling until the deadline
 				}
-				return &fatalError{fmt.Errorf("PUT /tenants/%s/members/%s (%s, role %s) failed: %w", tenant, a.UserID, a.Username, a.Role, err)}
+				return &fatalError{fmt.Errorf("PUT /tenants/%s/members/%s (%s, team %s) failed: %w", tenant, a.UserID, a.Username, a.Team, err)}
 			}
-			logf("%s: assigned role %s via PUT /tenants/%s/members/%s", a.Username, a.Role, tenant, a.UserID)
+			logf("%s: added team %s via PUT /tenants/%s/members/%s", a.Username, a.Team, tenant, a.UserID)
 		}
 		return nil
 	})

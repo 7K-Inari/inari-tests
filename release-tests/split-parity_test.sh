@@ -29,7 +29,7 @@ require_file "$SERVER/test/load/permissions-cache.js"
 require_file "$SERVER/scripts/e2e/kubectl-access.sh"
 require_file "$SERVER/scripts/e2e/template-fixture/publish.sh"
 require_file "$UI/tests/e2e/specs/smoke/access-tabs.spec.ts"
-require_file "$UI/tests/e2e/specs/rbac/role-lifecycle.spec.ts"
+require_file "$UI/tests/e2e/specs/access/gating.spec.ts"
 
 assert_contains "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml" 'https://github.com/7K-Inari/inari-tests.git' "Argo must clone the test repository"
 assert_contains "$ROOT/gitops/e2e/argo-workflows/workflowtemplate-e2e-stack.yaml" 'tests-ref' "Argo must accept the test revision"

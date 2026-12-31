@@ -166,9 +166,16 @@ func TestAPIListTenantsAndCreate(t *testing.T) {
 	}
 }
 
-func TestAPIAssignRole404IsProjectionLag(t *testing.T) {
+func TestAPIInviteMemberUsesPureTeamsAnd404IsProjectionLag(t *testing.T) {
 	m := newMux(t)
 	m.handle("PUT", "/tenants/e2e-org/members/u-1", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string][]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if len(body) != 1 || len(body["teams"]) != 1 || body["teams"][0] != "viewers" {
+			t.Errorf("invitation body = %v, want only teams", body)
+		}
 		writeJSON(w, 404, map[string]string{"title": "user not found"})
 	})
 	srv := httptest.NewServer(http.HandlerFunc(m.serveHTTP))
@@ -176,7 +183,7 @@ func TestAPIAssignRole404IsProjectionLag(t *testing.T) {
 
 	api := NewAPI(srv.URL)
 	api.SetToken("tok")
-	err := api.AssignRole("e2e-org", "u-1", "r-viewer")
+	err := api.InviteMember("e2e-org", "u-1", []string{"viewers"})
 	var se *StatusError
 	if !errors.As(err, &se) || se.Status != 404 {
 		t.Fatalf("err = %v, want StatusError 404 (projection-lag retry signal)", err)

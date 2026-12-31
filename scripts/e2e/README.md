@@ -4,7 +4,7 @@ The central test surface is deliberately small:
 
 | Path | Purpose | Normal trigger |
 |---|---|---|
-| `stack/` | Attach-only Go/Ginkgo smoke for cluster, tenant, RBAC, policy, and agent health | Release and targeted smoke |
+| `stack/` | Attach-only Go/Ginkgo smoke for cluster, tenant, native ClusterAccessGrant, policy, and agent health | Release and targeted smoke |
 | `ui/` | One Playwright console/API composition path | Release and debug smoke |
 | `seed/` | Existing-environment persona and handoff publisher | Candidate convergence only |
 | `../manual/kubectl-tunnel.sh` | Deferred cross-server/kubeproxy/agent interoperability drill | Explicit manual review only |

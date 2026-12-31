@@ -30,8 +30,11 @@ production deployment state, tags, releases, or OCI artifacts for a test.
 
 `workflowtemplate-e2e-stack.yaml` supports only `release` and `smoke` modes. It
 resolves one immutable candidate, verifies signatures, converges server/console
-and the agent, seeds the environment, and runs one Ginkgo and one Playwright
-smoke. `e2e-env-lock` serializes the entire workflow, including debug recovery.
+and the agent, seeds fresh `e2e-<workflow-uid>` and `e2e-<workflow-uid>-b`
+organizations without resetting retained data, and runs one Ginkgo and one
+Playwright smoke. Native RBAC smoke uses proposed/confirmed/deactivated
+ClusterAccessGrants, never legacy role mappings. `e2e-env-lock` serializes the
+entire workflow, including debug recovery.
 
 A debug submission also carries an immutable base candidate. Its on-exit DAG
 validates and redeploys that base without another suite. Candidate JSON,

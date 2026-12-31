@@ -25,35 +25,38 @@ Idempotent seed for the e2e environment, running as a workflow step between
    `platform-admins` member the janitor's approve step authenticates as —
    inari-server forbids a requester deciding their own decommission request
    (four-eyes), and the suite personas are deliberately not platform-admins.
-   It gets NO role assignments and NO suite consumes it.
-4. **Role assignment through the real inari-server membership API**
-   (`PUT /api/v1/tenants/{org}/members/{subject}`) — never KC groups, never
-   direct DB. A broken roles/members API fails the seed loudly (P0 signal).
-5. **The default tenant, cluster, and git-config** (`e2e-org`, `e2e-self`,
-   `e2e-org-inari-state` — the server's bare-name convention for the local
-   provider), plus the **git write-path proof**: a `git ls-remote` poll
+   It gets NO IAM RoleBindings and NO suite consumes it.
+4. **Pure team membership through the real inari-server invitation API**
+   (`PUT /api/v1/tenants/{org}/members/{subject}` with `teams`) — never direct
+   DB and never legacy role assignment. Default IAM RoleBindings remain
+   independent documents. A broken members API fails the seed loudly.
+5. **Two run-scoped organizations, one cluster, and git-config**
+   (`e2e-<workflow-uid>` and `e2e-<workflow-uid>-b`, `e2e-self`, and
+   `e2e-<workflow-uid>-inari-state`). The retained pre-ModelV2 `e2e-org` and
+   other runs are never reset. The second organization supports isolation
+   scenarios. The seed also performs the **git write-path proof**: a
+   `git ls-remote` poll
    against `E2E_GIT_URL` until the tenant's state repo is served
    (server → PVC → git-daemon; the tenant-created RBAC-materialization
    event commits the baseline there — no synthetic trigger needed).
 6. **The `e2e-handoff` ConfigMap** — `namespace`, `toolbox`, `tenant`,
-   `kc_uid`, `org_kc_id`, `cluster_id`, `org_id`, `agent_namespace` (the
+   `tenant_b`, `kc_uid`, `org_kc_id`, `cluster_id`, `org_id`, `agent_namespace` (the
    exact key set `scripts/e2e/stack/suite/env.go` reads via
    `E2E_HANDOFF_CONFIGMAP`) — including ensuring the **toolbox pod** the
    Ginkgo suite uses as its curl transport.
 
 ## Persona rules (verbatim from `scripts/e2e/ui/README.md` — hard rule 6)
 
-- Personas are fixed; specs must NEVER mutate the role assignments of
+- Personas are fixed; specs must NEVER mutate the team assignments of
   `e2e-operator` / `e2e-editor` / `e2e-viewer`, and never touch `dev-admin`.
-- `e2e-member` is the only persona whose role may change; the role-lifecycle
-  spec owns it and MUST restore it to role-less. The seed detects a leaked
-  role on `e2e-member` and **warns** — it never silently repairs spec state.
+- `e2e-member` must remain team-less. The seed detects a leaked team on
+  `e2e-member` and **warns** — it never silently repairs spec state.
 - KC users are NOT added to `platform-admins` (only `dev-admin` and the
   non-persona `e2e-ops` ops identity are).
 
 `e2e-ops` is **not a test persona**: it exists so the janitor CronWorkflow
 can *approve* decommission requests it did not create (a requester may never
-decide their own request). It carries no tenant role assignment, appears in
+decide their own request). It carries no tenant IAM RoleBinding, appears in
 no suite, and must never be used as a test identity.
 
 ## Environment
@@ -62,14 +65,15 @@ no suite, and must never be used as a test identity.
 |---|---|---|---|
 | `E2E_KC_URL` | yes | — | Keycloak base URL (one URL serves browser + API + in-cluster) |
 | `E2E_BASE_DOMAIN` | in CM mode | — | public base domain; derives `https://$DOMAIN` (whitelist origin) + the API base |
-| `E2E_TENANT_NAME` / `E2E_TENANT_SLUG` | no | `E2E Org` / `e2e-org` | the seeded tenant |
+| `E2E_TENANT_NAME` / `E2E_TENANT_SLUG` | no | `E2E Org` / `e2e-org` | base tenant name/slug; workflow runs override the slug with `e2e-<workflow-uid>` |
+| `E2E_RUN_ID` | workflow | — | workflow UID used to isolate organizations and the second isolation org (`-b`) |
 | `E2E_NAMESPACE` | no | CM namespace, else `inari` | namespace for the toolbox + the admin-secret fallback read |
 | `E2E_GIT_URL` | no | — (proof skipped) | in-cluster git service base (`git://…:9418`) |
 | `E2E_AGENT_NAMESPACE` | no | `inari-system` | agent chart namespace — published as the handoff's `agent_namespace` key (live env: `inari-e2e-agent`) |
 | `E2E_USER` / `E2E_PASSWORD` | no | `dev-admin` / `dev-admin` | the dev-admin persona |
 | `E2E_{OPERATOR,EDITOR,VIEWER,MEMBER}_PASSWORD` | no | = username | persona passwords (mounted from `inari-e2e-personas`) |
 | `E2E_OPS_USER` / `E2E_OPS_PASSWORD` | no | `e2e-ops` / `e2e-ops` | non-persona platform-ops identity (janitor approve step; secret key `ops-password`) |
-| `E2E_RBAC_VIEWER_PASSWORD` | no | `rbac-viewer` | password of the `rbac-viewer` probe identity (Ginkgo RBAC phase's `kubectl auth can-i` subject; KC user + `/tenant-<slug>/viewers` group membership only — no org join, no role assignment; mirrors the suite's `kc.PersonaPassword` resolution) |
+| `E2E_RBAC_VIEWER_PASSWORD` | no | `rbac-viewer` | password of the `rbac-viewer` probe identity (Ginkgo RBAC phase's `kubectl auth can-i` subject; KC user + `/tenant-<slug>/viewers` group membership only — no org join or IAM RoleBinding; mirrors the suite's `kc.PersonaPassword` resolution) |
 | `SEED_KC_ADMIN_CLIENT_SECRET` | no | read from secret `inari-keycloak-admin` | the `inari-platform-admin` client secret |
 | `E2E_HANDOFF_CONFIGMAP` | CM mode | — | `namespace/name` of the handoff ConfigMap; unset = local mode |
 | `E2E_TOOLBOX_NAME` | no | `e2e-toolbox` | toolbox pod name |

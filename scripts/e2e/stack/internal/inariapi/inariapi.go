@@ -230,11 +230,66 @@ func (c *Client) CapabilitiesLength(clusterID string) (int, error) {
 	return len(resp.Capabilities), nil
 }
 
-// PutRBACMappings replaces the team's role mappings.
-func (c *Client) PutRBACMappings(team, roleID string) error {
-	return c.PutJSON("/tenants/"+c.Tenant+"/rbac/mappings", map[string]any{
-		"mappings": []map[string]string{{"team": team, "roleId": roleID}},
-	})
+// Team is one pure membership container.
+type Team struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ListTeams lists the tenant's active teams.
+func (c *Client) ListTeams() ([]Team, error) {
+	var out struct {
+		Teams []Team `json:"teams"`
+	}
+	if err := c.GetJSON("/tenants/"+c.Tenant+"/teams", &out); err != nil {
+		return nil, err
+	}
+	return out.Teams, nil
+}
+
+// ClusterAccessGrant is one exact native access proposal/grant.
+type ClusterAccessGrant struct {
+	ID        string `json:"id"`
+	ClusterID string `json:"clusterId"`
+	TeamID    string `json:"teamId"`
+	Profile   string `json:"profile"`
+	State     string `json:"state"`
+	Revision  int64  `json:"revision"`
+}
+
+// ListClusterAccessGrants lists native grant proposals and grants on one cluster.
+func (c *Client) ListClusterAccessGrants(clusterID string) ([]ClusterAccessGrant, error) {
+	var out struct {
+		Grants []ClusterAccessGrant `json:"grants"`
+	}
+	if err := c.GetJSON("/tenants/"+c.Tenant+"/clusters/"+clusterID+"/access-grants", &out); err != nil {
+		return nil, err
+	}
+	return out.Grants, nil
+}
+
+// ConfirmClusterAccessGrant confirms a reviewed proposed native grant.
+func (c *Client) ConfirmClusterAccessGrant(clusterID, grantID string, revision int64) (ClusterAccessGrant, error) {
+	var out struct {
+		Grant ClusterAccessGrant `json:"grant"`
+	}
+	err := c.PostJSON("/tenants/"+c.Tenant+"/clusters/"+clusterID+"/access-grants/"+grantID+"/confirm", map[string]int64{"revision": revision}, &out)
+	return out.Grant, err
+}
+
+// DeactivateClusterAccessGrant deactivates a confirmed native grant.
+func (c *Client) DeactivateClusterAccessGrant(clusterID, grantID string, revision int64) (ClusterAccessGrant, error) {
+	var out struct {
+		Grant ClusterAccessGrant `json:"grant"`
+	}
+	raw, err := c.do("DELETE", "/tenants/"+c.Tenant+"/clusters/"+clusterID+"/access-grants/"+grantID, map[string]int64{"revision": revision})
+	if err != nil {
+		return ClusterAccessGrant{}, err
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ClusterAccessGrant{}, err
+	}
+	return out.Grant, nil
 }
 
 // PolicySummary is the list view of a tenant policy (GET /policies).
