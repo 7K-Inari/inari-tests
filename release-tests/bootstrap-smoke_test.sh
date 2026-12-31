@@ -139,6 +139,11 @@ done
 ops_manifest_path=$(cat "$OPS_MANIFEST_PATH")
 [ ! -e "$ops_manifest_path" ] || fail "operations Job source manifest was not removed"
 
+reset_ops_scenario secret-env-placement
+ops_job_exec verify-openfga-secret-env inari-keycloak-admin client-id client-secret /dev/null -- 'curl -fsS --max-time 20 http://openfga:8080/stores'
+[ "$(yq '.spec.template.spec.containers[0].env[0].name' "$OPS_MANIFEST_CAPTURE")" = OPS_CLIENT_ID ] \
+  || fail "secret env must belong to the operations container, not the scratch volume"
+
 reset_ops_scenario agent-recommendation-mismatch
 set +e
 (
