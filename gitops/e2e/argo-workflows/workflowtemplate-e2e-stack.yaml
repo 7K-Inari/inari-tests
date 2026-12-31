@@ -878,6 +878,8 @@ spec:
           - configMapRef:
               name: e2e-env-contract
         env:
+          - name: E2E_RUN_ID
+            value: "{{workflow.uid}}"
           - name: E2E_USER
             value: dev-admin
           - name: E2E_PASSWORD

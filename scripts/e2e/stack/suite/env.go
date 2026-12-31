@@ -45,6 +45,7 @@ type Handoff struct {
 	Namespace     string `json:"namespace"`
 	Toolbox       string `json:"toolbox"`
 	Tenant        string `json:"tenant"`
+	TenantB       string `json:"tenant_b"`   // second run-scoped organization for isolation cases
 	KCUID         string `json:"kc_uid"`     // dev-admin Keycloak user id
 	OrgKCID       string `json:"org_kc_id"`  // tenant org's Keycloak organization id
 	ClusterID     string `json:"cluster_id"` // registered e2e-self cluster id
@@ -62,7 +63,7 @@ type Handoff struct {
 // Env carries the handoff plus ready clients and the HA selection.
 type Env struct {
 	Handoff
-	HA            bool
+	HA bool
 	// GitURL is the in-cluster git service base (E2E_GIT_URL, e.g.
 	// git://git-service.inari-e2e.svc:9418) — the live-env replacement for
 	// the kind hostPath git root. Empty on the kind path.
@@ -132,6 +133,7 @@ func loadHandoffConfigMap(t TB, ref string) *Env {
 		Namespace:      cm.Data["namespace"],
 		Toolbox:        cm.Data["toolbox"],
 		Tenant:         cm.Data["tenant"],
+		TenantB:        cm.Data["tenant_b"],
 		KCUID:          cm.Data["kc_uid"],
 		OrgKCID:        cm.Data["org_kc_id"],
 		ClusterID:      cm.Data["cluster_id"],
@@ -195,9 +197,9 @@ func haEnabled() bool {
 func newEnv(h Handoff) *Env {
 	h = normalizeHandoff(h)
 	e := &Env{
-		Handoff:       h,
-		HA:            haEnabled(),
-		GitURL:        strings.TrimRight(os.Getenv("E2E_GIT_URL"), "/"),
+		Handoff: h,
+		HA:      haEnabled(),
+		GitURL:  strings.TrimRight(os.Getenv("E2E_GIT_URL"), "/"),
 	}
 	e.KC = &kc.Client{NS: h.Namespace, Toolbox: h.Toolbox}
 	e.FGA = &fga.Client{NS: h.Namespace, Toolbox: h.Toolbox}

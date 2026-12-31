@@ -12,15 +12,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"7k-inari/inari-tests/scripts/e2e/stack/internal/inariapi"
 	"7k-inari/inari-tests/scripts/e2e/stack/internal/kc"
 	"7k-inari/inari-tests/scripts/e2e/stack/internal/kube"
 	"7k-inari/inari-tests/scripts/e2e/stack/internal/poll"
 )
 
-// RBAC materialization phase helpers (plan §7.1): tenant.created fired the
-// materializer; the state repo gains baseline/rbac/*; applied to the
-// cluster, group membership maps to real RBAC; a mapping flip converges
-// (new binding, stale pruned).
+// Native RBAC materialization helpers: registration emits proposed
+// ClusterAccessGrants; confirmation renders native bindings and deactivation
+// retracts them. Legacy team-role mappings are never read or written.
 
 // stateRepo is the materialized tenant state repo on the host (mounted into
 // the kind node by the provisioner; INARI_GIT_PROVIDER=local). Kind path
@@ -83,10 +83,9 @@ func WaitStateRepoMaterialized(t TB, e *Env) {
 	}, "state repo materialized (server logs: kubectl -n "+e.Namespace+" logs deploy/inari-server)")
 }
 
-// SyncRBAC clones the state repo and applies baseline/rbac/, then prunes
-// managed bindings absent from the desired set (emulating ArgoCD's prune —
-// a mapping flip renders a NEW role-qualified binding because roleRef is
-// immutable, so the stale object must be pruned to converge).
+// SyncRBAC clones the run-scoped state repo and applies baseline/rbac/, then
+// prunes only same-run managed bindings absent from the desired set (for
+// example, after a native grant is deactivated).
 // GAP(rbac-e2e-argocd): stands in for the tenant-local ArgoCD, which the
 // e2e platform stack does not install.
 func SyncRBAC(t TB, e *Env) {
@@ -163,56 +162,102 @@ func viewerGroup(e *Env) []string {
 	return []string{"/tenant-" + e.Tenant + "/viewers"}
 }
 
-// rbacRoleForTeam returns the single role-qualified binding currently
-// materialized for a team. Callers restoring state must use the actual role,
-// not an assumed Ginkgo container order; custom role IDs are preserved too.
-func rbacRoleForTeam(bindings, tenant, team string) (string, error) {
-	prefix := "  name: tenant-" + tenant + "-" + team + "-"
-	var roles []string
-	for _, line := range strings.Split(bindings, "\n") {
-		if !strings.HasPrefix(line, prefix) {
-			continue
-		}
-		if role := strings.TrimSpace(strings.TrimPrefix(line, prefix)); role != "" {
-			roles = append(roles, role)
+// nativeGrantForTeam resolves exactly one active native grant for a pure team.
+func nativeGrantForTeam(grants []inariapi.ClusterAccessGrant, teams []inariapi.Team, clusterID, team string) (inariapi.ClusterAccessGrant, error) {
+	teamID := ""
+	for _, candidate := range teams {
+		if candidate.Name == team {
+			teamID = candidate.ID
+			break
 		}
 	}
-	if len(roles) != 1 {
-		return "", fmt.Errorf("tenant-%s-%s has %d materialized role bindings (%v), want exactly one", tenant, team, len(roles), roles)
+	if teamID == "" {
+		return inariapi.ClusterAccessGrant{}, fmt.Errorf("active team %s not found", team)
 	}
-	return roles[0], nil
+	var matches []inariapi.ClusterAccessGrant
+	for _, grant := range grants {
+		if grant.ClusterID == clusterID && grant.TeamID == teamID && grant.State != "deactivated" {
+			matches = append(matches, grant)
+		}
+	}
+	if len(matches) != 1 {
+		return inariapi.ClusterAccessGrant{}, fmt.Errorf("cluster %s team %s has %d active grants, want one", clusterID, team, len(matches))
+	}
+	return matches[0], nil
 }
 
-// FlipRBACMapping PUTs a team→role mapping and polls until the outbox →
-// rbacmaterialize → git push chain renders the new role-qualified binding in
-// the state repo. Observable only in the state repo, so poll then re-sync.
-func FlipRBACMapping(t TB, e *Env, team, role string) {
+func nativeGrant(t TB, e *Env, team string) inariapi.ClusterAccessGrant {
 	t.Helper()
-	require.NoError(t, e.API.PutRBACMappings(team, role))
+	grants, err := e.API.ListClusterAccessGrants(e.ClusterID)
+	require.NoError(t, err)
+	teams, err := e.API.ListTeams()
+	require.NoError(t, err)
+	grant, err := nativeGrantForTeam(grants, teams, e.ClusterID, team)
+	require.NoError(t, err)
+	return grant
+}
+
+func waitNativeBinding(t TB, e *Env, team, profile string, present bool) {
+	t.Helper()
+	needle := "  name: tenant-" + e.Tenant + "-" + team + "-" + profile + "\n"
 	poll.Eventually(t, 180*time.Second, 5*time.Second, func() (bool, error) {
 		bindings, err := e.showStateFile("baseline/rbac/clusterrolebindings.yaml")
 		if err != nil {
 			return false, nil
 		}
-		return strings.Contains(bindings, "  name: tenant-"+e.Tenant+"-"+team+"-"+role+"\n"), nil
-	}, "state repo binding updated after the "+team+"→"+role+" mapping change")
+		return strings.Contains(bindings, needle) == present, nil
+	}, "native ClusterAccessGrant binding convergence")
 }
 
-// AssertMappingFlipConverged checks the post-flip state after SyncRBAC: the
-// new role-qualified binding points at the new role, the stale binding was
-// pruned, and the re-mapped group gained the new role's permissions.
-func AssertMappingFlipConverged(t TB, e *Env, team, role string) {
+// AssertNativeGrantProposed proves registration created reviewable proposals
+// without granting native Kubernetes access before authorized confirmation.
+func AssertNativeGrantProposed(t TB, e *Env, team, profile string) {
 	t.Helper()
-	ref, err := kube.Kubectl("get", "clusterrolebinding",
-		"tenant-"+e.Tenant+"-"+team+"-"+role, "-o", "jsonpath={.roleRef.name}")
+	grant := nativeGrant(t, e, team)
+	assert.Equal(t, "proposed", grant.State)
+	assert.Equal(t, profile, grant.Profile)
+	SyncRBAC(t, e)
+	_, err := kube.Kubectl("get", "clusterrolebinding", "tenant-"+e.Tenant+"-"+team+"-"+profile)
+	assert.Error(t, err, "proposed native grant unexpectedly materialized a binding")
+	ok, err := kube.AuthCanI("oidc:rbac-viewer", viewerGroup(e), "get", "pods")
 	require.NoError(t, err)
-	assert.Equal(t, "tenant-"+e.Tenant+"-"+role, ref,
-		"%s binding did not converge to tenant-%s-%s", team, e.Tenant, role)
-	// The flip's previous mapping is hard-coded in the specs (viewers→viewer
-	// baseline, flipped to editor): the stale binding must be pruned.
-	_, err = kube.Kubectl("get", "clusterrolebinding", "tenant-"+e.Tenant+"-"+team+"-viewer")
-	assert.Error(t, err, "stale %s-viewer binding not pruned after the mapping change", team)
-	ok, err := kube.AuthCanI("oidc:rbac-viewer", viewerGroup(e), "create", "deployments")
+	assert.False(t, ok, "proposed native grant granted pod read before confirmation")
+}
+
+// ConfirmNativeGrant confirms a proposed grant and waits for native RBAC.
+func ConfirmNativeGrant(t TB, e *Env, team, profile string) {
+	t.Helper()
+	grant := nativeGrant(t, e, team)
+	require.Equal(t, "proposed", grant.State)
+	require.Equal(t, profile, grant.Profile)
+	confirmed, err := e.API.ConfirmClusterAccessGrant(e.ClusterID, grant.ID, grant.Revision)
 	require.NoError(t, err)
-	assert.True(t, ok, "%s-mapped group cannot create deployments after the mapping change", role)
+	assert.Equal(t, "confirmed", confirmed.State)
+	assert.Equal(t, grant.Revision+1, confirmed.Revision)
+	waitNativeBinding(t, e, team, profile, true)
+}
+
+// DeactivateNativeGrant revokes a confirmed grant and waits for retraction.
+func DeactivateNativeGrant(t TB, e *Env, team, profile string) {
+	t.Helper()
+	grant := nativeGrant(t, e, team)
+	require.Equal(t, "confirmed", grant.State)
+	require.Equal(t, profile, grant.Profile)
+	deactivated, err := e.API.DeactivateClusterAccessGrant(e.ClusterID, grant.ID, grant.Revision)
+	require.NoError(t, err)
+	assert.Equal(t, "deactivated", deactivated.State)
+	assert.Equal(t, grant.Revision+1, deactivated.Revision)
+	waitNativeBinding(t, e, team, profile, false)
+}
+
+// AssertNativeGrantRevoked verifies the desired binding was pruned and native
+// access is denied after deactivation.
+func AssertNativeGrantRevoked(t TB, e *Env, team, profile string) {
+	t.Helper()
+	SyncRBAC(t, e)
+	_, err := kube.Kubectl("get", "clusterrolebinding", "tenant-"+e.Tenant+"-"+team+"-"+profile)
+	assert.Error(t, err, "deactivated native grant binding still exists")
+	ok, err := kube.AuthCanI("oidc:rbac-viewer", viewerGroup(e), "get", "pods")
+	require.NoError(t, err)
+	assert.False(t, ok, "deactivated native grant retained pod read")
 }

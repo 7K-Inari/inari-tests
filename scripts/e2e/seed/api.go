@@ -1,7 +1,6 @@
-// Thin inari-server REST client (stdlib net/http only) for the seed. Role
-// assignment goes through the real membership API — never KC groups, never
-// direct DB — so seeding doubles as a membership-path P0 signal: a broken
-// roles/members API fails the seed loudly.
+// Thin inari-server REST client (stdlib net/http only) for the seed. Pure
+// team invitation goes through the real membership API — never direct DB —
+// so seeding doubles as a membership-path P0 signal.
 package main
 
 import (
@@ -134,18 +133,18 @@ func (a *API) RegisterCluster(org, name string, labels map[string]string) (clust
 	return out.Cluster.ID, out.Cluster.OrgID, err
 }
 
-// ListRoles returns the tenant's roles (built-ins included).
-func (a *API) ListRoles(org string) ([]Role, error) {
+// ListTeams returns the tenant's pure membership containers.
+func (a *API) ListTeams(org string) ([]Team, error) {
 	var out struct {
-		Roles []Role `json:"roles"`
+		Teams []Team `json:"teams"`
 	}
-	if err := a.call("GET", "/tenants/"+org+"/roles", nil, &out); err != nil {
+	if err := a.call("GET", "/tenants/"+org+"/teams", nil, &out); err != nil {
 		return nil, err
 	}
-	return out.Roles, nil
+	return out.Teams, nil
 }
 
-// ListMembers returns the tenant's members with their role names.
+// ListMembers returns the tenant's members with their team names.
 func (a *API) ListMembers(org string) ([]Member, error) {
 	var out struct {
 		Members []Member `json:"members"`
@@ -156,11 +155,11 @@ func (a *API) ListMembers(org string) ([]Member, error) {
 	return out.Members, nil
 }
 
-// AssignRole grants a role to a member (PUT /tenants/{org}/members/{userId}
-// {roleId}). A 404 means the server's users projection has not observed the
-// KC org join yet — the caller retries until its deadline.
-func (a *API) AssignRole(org, userID, roleID string) error {
-	return a.call("PUT", "/tenants/"+org+"/members/"+userID, map[string]string{"roleId": roleID}, nil)
+// InviteMember adds pure organization/team membership without replacing any
+// existing teams or IAM RoleBindings. A 404 means the server's user projection
+// has not observed the KC organization join yet; the caller retries.
+func (a *API) InviteMember(org, userID string, teams []string) error {
+	return a.call("PUT", "/tenants/"+org+"/members/"+userID, map[string]any{"teams": teams}, nil)
 }
 
 // GitConfig is the subset of the tenant git-config the seed reads.

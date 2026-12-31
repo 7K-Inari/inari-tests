@@ -53,20 +53,56 @@ func AssertOrgCreatorSync(t TB, e *Env) {
 		"/me/permissions must reflect the org_creator tuple")
 }
 
-// AssertTenantMembership: CreateTenant added the creator to the Keycloak org
-// + platform-team group; the outbox dispatcher seeds team membership and
-// team→org role tuples asynchronously.
+// AssertTenantMembership verifies pure creator membership and the concrete
+// ModelV2 default documents seeded during organization bootstrap. It never
+// probes a legacy role tuple or permission evaluator.
 func AssertTenantMembership(t TB, e *Env) {
 	t.Helper()
-	storeID := resolveOpenFGAStoreID(t, 90*time.Second, 5*time.Second, e.FGA.StoreID)
-
 	poll.Eventually(t, 90*time.Second, 5*time.Second, func() (bool, error) {
-		ok, err := e.FGA.Check(storeID, "user:"+e.KCUID, "tenant_admin", "organization:"+e.OrgKCID)
-		if err != nil {
-			return false, nil // transient: keep polling (script retried curl failures too)
+		var out struct {
+			Members []struct {
+				UserID string   `json:"userId"`
+				Teams  []string `json:"teams"`
+			} `json:"members"`
 		}
-		return ok, nil
-	}, "creator tenant_admin tuple on organization:"+e.OrgKCID)
+		if err := e.API.GetJSON("/tenants/"+e.Tenant+"/members", &out); err != nil {
+			return false, nil
+		}
+		for _, member := range out.Members {
+			if member.UserID == e.KCUID {
+				return assert.Contains(t, member.Teams, "org-admins") && assert.Contains(t, member.Teams, "platform-team"), nil
+			}
+		}
+		return false, nil
+	}, "creator pure organization and team membership")
+
+	var roles struct {
+		Roles []struct {
+			Role struct {
+				Name string `json:"name"`
+			} `json:"role"`
+		} `json:"roles"`
+	}
+	require.NoError(t, e.API.GetJSON("/tenants/"+e.Tenant+"/iam/roles", &roles))
+	roleNames := make([]string, 0, len(roles.Roles))
+	for _, role := range roles.Roles {
+		roleNames = append(roleNames, role.Role.Name)
+	}
+	assert.ElementsMatch(t, []string{"admin", "operator", "editor", "viewer"}, roleNames)
+
+	var bindings struct {
+		RoleBindings []struct {
+			Binding struct {
+				Name string `json:"name"`
+			} `json:"binding"`
+		} `json:"roleBindings"`
+	}
+	require.NoError(t, e.API.GetJSON("/tenants/"+e.Tenant+"/iam/role-bindings", &bindings))
+	bindingNames := make([]string, 0, len(bindings.RoleBindings))
+	for _, binding := range bindings.RoleBindings {
+		bindingNames = append(bindingNames, binding.Binding.Name)
+	}
+	assert.ElementsMatch(t, []string{"default-admin-org-admins", "default-operator-platform-team", "default-editor-developers", "default-viewer-viewers"}, bindingNames)
 }
 
 // AssertOutboxDrained: tenant creation emitted several events. PostgreSQL

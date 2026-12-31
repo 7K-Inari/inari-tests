@@ -1,6 +1,5 @@
-// Unit tests for the pure decision logic (ported 1:1 from the retired
-// scripts/e2e/ui/seed/seed-personas.test.mjs). HTTP/Kubernetes side effects
-// are covered by httptest-driven client tests and the live-env run.
+// Unit tests for the pure decision logic. HTTP/Kubernetes side effects are
+// covered by httptest-driven client tests and the live-env run.
 package main
 
 import (
@@ -11,13 +10,22 @@ import (
 
 func TestPersonas(t *testing.T) {
 	want := []Persona{
-		{Username: "e2e-operator", Role: "operator"},
-		{Username: "e2e-editor", Role: "editor"},
-		{Username: "e2e-viewer", Role: "viewer"},
-		{Username: "e2e-member", Role: ""},
+		{Username: "e2e-operator", Team: "platform-team"},
+		{Username: "e2e-editor", Team: "developers"},
+		{Username: "e2e-viewer", Team: "viewers"},
+		{Username: "e2e-member", Team: ""},
 	}
 	if !reflect.DeepEqual(Personas, want) {
 		t.Fatalf("Personas = %+v, want %+v", Personas, want)
+	}
+}
+
+func TestResolveTenantSlug(t *testing.T) {
+	if got := resolveTenantSlug("e2e-org", ""); got != "e2e-org" {
+		t.Fatalf("local tenant = %q", got)
+	}
+	if got := resolveTenantSlug("e2e-org", "12345678-1234-1234-1234-1234567890ab"); got != "e2e-12345678-1234-1234-1234-1234567890ab" {
+		t.Fatalf("workflow tenant = %q", got)
 	}
 }
 
@@ -69,56 +77,32 @@ func TestMergeClientRedirects(t *testing.T) {
 	})
 }
 
-func TestRequireBuiltinRoles(t *testing.T) {
-	roles := []Role{
-		{ID: "r-admin", Name: "admin", Builtin: true},
-		{ID: "r-operator", Name: "operator", Builtin: true},
-		{ID: "r-editor", Name: "editor", Builtin: true},
-		{ID: "r-viewer", Name: "viewer", Builtin: true},
-		{ID: "r-custom", Name: "custom-x", Builtin: false},
+func TestRequireDefaultTeams(t *testing.T) {
+	teams := []Team{{Name: "org-admins"}, {Name: "platform-team"}, {Name: "developers"}, {Name: "viewers"}, {Name: "custom"}}
+	if err := requireDefaultTeams(teams); err != nil {
+		t.Fatal(err)
 	}
-
-	t.Run("maps every built-in role name to its id", func(t *testing.T) {
-		got, err := requireBuiltinRoles(roles)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := map[string]string{
-			"admin": "r-admin", "operator": "r-operator",
-			"editor": "r-editor", "viewer": "r-viewer",
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("requireBuiltinRoles = %v, want %v", got, want)
-		}
-	})
-
-	t.Run("fails loudly when a built-in is missing (P0-class signal)", func(t *testing.T) {
-		broken := roles[:len(roles)-2] // drops viewer and the custom role
-		if _, err := requireBuiltinRoles(broken); err == nil {
-			t.Fatal("expected an error naming the missing role")
-		} else if got := err.Error(); !strings.Contains(got, "viewer") {
-			t.Fatalf("error %q does not name the missing role", got)
-		}
-	})
+	if err := requireDefaultTeams(teams[:2]); err == nil || !strings.Contains(err.Error(), "developers") {
+		t.Fatalf("missing default team error = %v", err)
+	}
 }
 
-func TestPlanRoleAssignments(t *testing.T) {
+func TestPlanTeamAssignments(t *testing.T) {
 	ids := map[string]string{
 		"e2e-operator": "u-op", "e2e-editor": "u-ed",
 		"e2e-viewer": "u-vi", "e2e-member": "u-me",
 	}
 
-	t.Run("assigns roles only to members that lack them", func(t *testing.T) {
+	t.Run("invites only members missing their pure team", func(t *testing.T) {
 		members := []Member{
-			{UserID: "u-op", Roles: []string{"operator"}}, // already seeded
-			{UserID: "u-ed", Roles: nil},
-			// u-vi not yet projected into the server (KC join still propagating)
-			{UserID: "u-me", Roles: nil},
+			{UserID: "u-op", Teams: []string{"platform-team"}},
+			{UserID: "u-ed", Teams: nil},
+			{UserID: "u-me", Teams: nil},
 		}
-		plan := planRoleAssignments(Personas, ids, members)
+		plan := planTeamAssignments(Personas, ids, members)
 		want := []Assignment{
-			{Username: "e2e-editor", UserID: "u-ed", Role: "editor"},
-			{Username: "e2e-viewer", UserID: "u-vi", Role: "viewer"},
+			{Username: "e2e-editor", UserID: "u-ed", Team: "developers"},
+			{Username: "e2e-viewer", UserID: "u-vi", Team: "viewers"},
 		}
 		if !reflect.DeepEqual(plan.Assignments, want) {
 			t.Fatalf("Assignments = %+v, want %+v", plan.Assignments, want)
@@ -131,13 +115,13 @@ func TestPlanRoleAssignments(t *testing.T) {
 		}
 	})
 
-	t.Run("flags a role on e2e-member as a spec leak (never auto-fixed)", func(t *testing.T) {
-		members := []Member{{UserID: "u-me", Roles: []string{"viewer"}}}
-		plan := planRoleAssignments(Personas, ids, members)
+	t.Run("flags a team on e2e-member as a spec leak", func(t *testing.T) {
+		members := []Member{{UserID: "u-me", Teams: []string{"viewers"}}}
+		plan := planTeamAssignments(Personas, ids, members)
 		if len(plan.Assignments) != 3 {
 			t.Fatalf("Assignments = %d, want 3", len(plan.Assignments))
 		}
-		if !reflect.DeepEqual(plan.MemberLeak, []string{"viewer"}) {
+		if !reflect.DeepEqual(plan.MemberLeak, []string{"viewers"}) {
 			t.Fatalf("MemberLeak = %v", plan.MemberLeak)
 		}
 	})
