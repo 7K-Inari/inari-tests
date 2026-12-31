@@ -170,7 +170,9 @@ spec:
             depends: agent-ensure
           - name: playwright
             template: playwright
-            depends: seed
+            # IAM browser writes share the run's desired-state revision with
+            # Ginkgo; serialize the legs to avoid optimistic-concurrency races.
+            depends: ginkgo
             arguments:
               parameters:
                 - name: shard

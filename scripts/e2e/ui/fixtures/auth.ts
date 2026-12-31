@@ -28,12 +28,10 @@ export const PERSONAS: Record<string, Persona> = {
     username: DEV_ADMIN.username,
     password: DEV_ADMIN.password,
   },
-  // Provisioned by the seed step (one per ADR-0013 built-in role, plus the
-  // role-less propagation target). Passwords from the E2E_*_PASSWORD contract
-  // variables (Vault-backed on the live env; username defaults locally).
-  // Specs must never mutate the role assignments of operator/editor/viewer;
-  // member is owned by the role-lifecycle spec and must be restored to
-  // role-less.
+  // Provisioned by the seed step with pure team membership. Passwords come
+  // from the E2E_*_PASSWORD contract variables (Vault-backed on the live env;
+  // username defaults locally). Fixed team assignments must not be mutated;
+  // e2e-member intentionally remains team-less.
   operator: { name: "e2e-operator", username: "e2e-operator", password: PERSONA_PASSWORDS["e2e-operator"] },
   editor: { name: "e2e-editor", username: "e2e-editor", password: PERSONA_PASSWORDS["e2e-editor"] },
   viewer: { name: "e2e-viewer", username: "e2e-viewer", password: PERSONA_PASSWORDS["e2e-viewer"] },

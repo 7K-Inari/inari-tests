@@ -40,11 +40,6 @@ export class MembersTabPage {
     return this.page.getByText("Read-only", { exact: true }).first();
   }
 
-  /** First member role select (aria-label "Role for <displayName>"). */
-  anyMemberRoleSelect(): Locator {
-    return this.page.getByLabel(/^Role for /).first();
-  }
-
   /** Submit button of the invite form. Disabled for users without the
    *  manage-members capability. */
   inviteButton(): Locator {
@@ -57,8 +52,7 @@ export class MembersTabPage {
     return this.page.locator("#team-name");
   }
 
-  /** Create a team via the "Create team" form (role select left at its
-   *  default; the Teams & Roles matrix owns team→role mapping). */
+  /** Create a pure membership team; IAM RoleBindings are managed separately. */
   async createTeam(name: string): Promise<void> {
     await this.page.locator("#team-name").fill(name);
     await this.page.getByRole("button", { name: "Create", exact: true }).click();
