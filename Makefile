@@ -18,6 +18,8 @@ test-release-helpers:
 	./release-tests/bootstrap-smoke_test.sh
 	node --test release-tests/release-resolve.test.mjs
 	./release-tests/targeted-contract_test.sh
+	./release-tests/janitor-contract_test.sh
+	./release-tests/iam-live-contract_test.sh
 	./release-tests/debug-contract_test.sh
 	./release-tests/argo-submit-candidate_test.sh
 	node --test release-tests/debug-component.test.mjs

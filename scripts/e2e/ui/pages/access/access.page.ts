@@ -1,5 +1,5 @@
-// Access console landing page object: tab strip (Members / Teams & Roles /
-// Roles / Identity) shared by the four RBAC tab pages. No assertions.
+// Access console landing page object: tab strip (Members / IAM / Identity)
+// for pure membership and resource-oriented IAM. No assertions.
 
 import type { Locator, Page } from "@playwright/test";
 

@@ -10,4 +10,5 @@ const (
 	LabelCluster = "cluster"
 	LabelRBAC    = "rbac"
 	LabelPolicy  = "policy"
+	LabelIAM     = "iam"
 )

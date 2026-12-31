@@ -21,6 +21,8 @@
 #      tenancy/deletion.go), then approve via the lifecycle approvals API;
 #   4. poll the org until it disappears.
 # Exit 1 if any reap fails (surfaces in cron history). dry-run=true lists only.
+# Optional run-id limits both selection and residual validation to exactly
+# e2e-<uid> and e2e-<uid>-b, enabling safe same-run cleanup with retention-days=0.
 #
 # No env semaphore: reaping is API-level, the retention window (days) far
 # exceeds run duration (hours), and active runs are excluded by uid.
@@ -39,6 +41,9 @@ spec:
     parameters:
       - name: retention-days
         value: "7"
+      - name: run-id
+        # Optional exact workflow UID: limit cleanup to that run's two orgs.
+        value: ""
       - name: dry-run
         value: "false"
         enum: ["true", "false"]
@@ -53,6 +58,8 @@ spec:
         env:
           - name: RETENTION_DAYS
             value: "{{workflow.parameters.retention-days}}"
+          - name: RUN_ID
+            value: "{{workflow.parameters.run-id}}"
           - name: DRY_RUN
             value: "{{workflow.parameters.dry-run}}"
           - name: E2E_USER
@@ -103,11 +110,18 @@ spec:
 
           curl -sf "$API/tenants" -H "$AUTH" | jq -r '.tenants[] | [.slug, .createdAt, .status] | @tsv' \
           | while IFS="$(printf '\t')" read -r slug created status; do
-              case "$slug" in
-                e2e-org) continue;;  # the seeded default tenant — never reap
-                e2e-*) ;;
-                *) continue;;
-              esac
+              if [ -n "$RUN_ID" ]; then
+                case "$slug" in
+                  e2e-"$RUN_ID"|e2e-"$RUN_ID"-b) ;;
+                  *) continue;; # never touch another run or retained organization
+                esac
+              else
+                case "$slug" in
+                  e2e-org) continue;;  # the seeded default tenant — never reap
+                  e2e-*) ;;
+                  *) continue;;
+                esac
+              fi
               # Active-run exclusion: only uid-shaped runIds can map to a
               # workflow; other runIds never match the uid list below.
               run_id=$(echo "$slug" | cut -c5-40)
@@ -167,8 +181,9 @@ spec:
           # are younger than any sane retention window — the 3h workflow cap
           # — so their orgs never trip this check.)
           LEFT=$(curl -sf "$API/tenants" -H "$AUTH" \
-            | jq -r --argjson cut "$CUTOFF" '.tenants[]
+            | jq -r --argjson cut "$CUTOFF" --arg run "$RUN_ID" '.tenants[]
                 | select((.slug | startswith("e2e-")) and .slug != "e2e-org")
+                | select($run == "" or .slug == ("e2e-" + $run) or .slug == ("e2e-" + $run + "-b"))
                 | select((.createdAt | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601) <= $cut)
                 | .slug' || true)
           if [ "$DRY_RUN" != "true" ] && [ -n "$LEFT" ]; then
